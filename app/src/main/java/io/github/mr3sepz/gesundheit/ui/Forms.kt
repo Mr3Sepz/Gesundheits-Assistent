@@ -14,7 +14,7 @@ import io.github.mr3sepz.gesundheit.data.*
 import java.time.*
 
 @Composable
-fun NewEntry(s: State) {
+fun NewEntry(s: AppState) {
     val nav = LocalNav.current
     @Composable fun row(t: String, sub: String?, i: androidx.compose.ui.graphics.vector.ImageVector, x: Screen) = NavRow(t, sub, i) { nav.back(); nav.go(x) }
     @Composable fun metric(id: String, i: androidx.compose.ui.graphics.vector.ImageVector) { val m = Catalog.get(id)!!; row(m.name, m.hint.ifEmpty { null }, i, Screen.Edit(id)) }
@@ -36,7 +36,7 @@ private fun check(m: Metric, u: MUnit, t: String): Pair<Double?, String?> { val 
     return if (b < m.min || b > m.max) null to "Möglich sind ${u.format(m.min)} bis ${u.format(m.max)}" else b to null }
 
 @Composable
-fun EntryForm(s: State, type: String, e: Entry?) {
+fun EntryForm(s: AppState, type: String, e: Entry?) {
     val nav = LocalNav.current; val m = Catalog.get(type) ?: run { UnknownEntry(e); return }; var tried by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
     val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; val avg = m.kind == Kind.PRESSURE && type != T.PRESS
     var at by remember { mutableStateOf(e?.at ?: now) }; var note by remember { mutableStateOf(e?.note ?: "") }; var unit by remember { mutableIntStateOf(s.config.unit(type)) }
@@ -86,7 +86,7 @@ fun EntryForm(s: State, type: String, e: Entry?) {
 @Composable private fun UnknownEntry(e: Entry?) { val nav = LocalNav.current; Page("Unbekannter Eintrag", nav::back) { Text("Das zugehörige eigene Feld gibt es nicht mehr."); if (e != null) Btn("Eintrag löschen", { Store.delete(setOf(e.id)); nav.back() }) } }
 
 @Composable
-fun MedName(s: State, v: String, tried: Boolean, onChange: (String, Pair<Double, String>?) -> Unit) {
+fun MedName(s: AppState, v: String, tried: Boolean, onChange: (String, Pair<Double, String>?) -> Unit) {
     val known = remember(s.entries, s.plans) { (s.plans.map { it.name to (it.dose to it.unit) } + s.entries.filter { it.type == T.MED }.map { (it.attrs["name"] ?: "") to ((it.v1 ?: 0.0) to (it.attrs["unit"] ?: "")) }).filter { it.first.isNotBlank() }.distinct().take(200) }
     Field("Name des Medikaments", v, { onChange(it, null) }, error = if (tried && v.isBlank()) "Bitte Namen eingeben" else null)
     val hits = known.filter { it.first.contains(v.trim(), true) && !(it.first == v) }.take(5)
@@ -98,7 +98,7 @@ fun DoseRow(dose: String, onDose: (String) -> Unit, unit: String, onUnit: (Strin
 
 /** Alle Werte eines Laborbefunds auf einmal. Beim Bearbeiten werden alle Werte desselben Zeitpunkts geladen. */
 @Composable
-fun PanelForm(s: State, cat: Cat, at0: LocalDateTime?) {
+fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
     val nav = LocalNav.current; val old = remember { s.entries.filter { at0 != null && it.at == at0 && Catalog.get(it.type)?.cat == cat }.associateBy { it.type } }
     var at by remember { mutableStateOf(at0 ?: LocalDateTime.now().withSecond(0).withNano(0)) }; var note by remember { mutableStateOf(old.values.firstOrNull { it.note.isNotEmpty() }?.note ?: "") }
     val ms = Catalog.of(cat).filter { it.id != T.LPA_MG }; var more by remember { mutableStateOf(old.keys.any { it !in Catalog.primaryVitamins }) }; var lpaMg by remember { mutableStateOf(T.LPA_MG in old || T.LPA_NMOL !in old && s.entries.firstOrNull { it.type == T.LPA_MG || it.type == T.LPA_NMOL }?.type == T.LPA_MG) }
@@ -129,7 +129,7 @@ fun PanelForm(s: State, cat: Cat, at0: LocalDateTime?) {
 }
 
 @Composable
-fun PlansPage(s: State) {
+fun PlansPage(s: AppState) {
     val nav = LocalNav.current; val now = LocalDateTime.now(); val (on, off) = s.plans.sortedBy { it.name.lowercase() }.partition { Med.active(it, now) }
     Page("Medikamentenplan", nav::back, bottom = { Btn("Neues Medikament", { nav.go(Screen.Plan(null)) }, primary = true, icon = Icons.Default.Add) }) {
         if (s.plans.isEmpty()) Text("Noch kein Plan. Leg ein Medikament an, dann erscheinen die Einnahmen im Tagebuch und du wirst erinnert.")
@@ -140,7 +140,7 @@ fun PlansPage(s: State) {
 }
 
 @Composable
-fun PlanForm(s: State, p0: MedPlan?) {
+fun PlanForm(s: AppState, p0: MedPlan?) {
     val nav = LocalNav.current; val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; var p by remember { mutableStateOf(p0 ?: MedPlan(name = "", start = now)) }; var tried by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf<String?>(null) }
     var dose by remember { mutableStateOf(if (p.dose > 0) fmtShort(p.dose) else "") }; var hours by remember { mutableStateOf("${p.everyHours}") }; var amount by remember { mutableStateOf(fmtShort(p.amount)) }; val times = remember { mutableStateListOf<Pair<LocalTime, String>>().apply { addAll(p.times.map { it.first to fmtShort(it.second) }) } }
     var limit by remember { mutableIntStateOf(if (p.limitDays != null) 1 else if (p.limitDoses != null) 2 else 0) }; var lim by remember { mutableStateOf(p.limitDays?.toString() ?: p.limitDoses?.let { fmtShort(it) } ?: "") }

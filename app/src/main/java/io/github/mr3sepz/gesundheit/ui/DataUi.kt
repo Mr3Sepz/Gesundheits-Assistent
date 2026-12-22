@@ -21,7 +21,7 @@ import java.time.*
 import kotlinx.coroutines.*
 
 @Composable
-fun DataPage(s: State) {
+fun DataPage(s: AppState) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); var msg by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var restore by remember { mutableStateOf<Backup.Content?>(null) }
     fun work(f: suspend () -> String?) { busy = true; scope.launch { msg = try { withContext(Dispatchers.IO) { f() } } catch (x: Exception) { "Das hat nicht geklappt: ${x.message ?: "unbekannter Fehler"}" }; busy = false } }
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) work { Backup.write(ctx, u, Backup.create(s)); Store.configNow { it.copy(lastBackup = LocalDate.now().toString(), backupError = null) }; "Sicherung mit ${s.entries.size} Einträgen gespeichert und geprüft." } }
@@ -50,7 +50,7 @@ fun DataPage(s: State) {
 }
 
 @Composable
-fun ImportPage(s: State) {
+fun ImportPage(s: AppState) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var bytes by remember { mutableStateOf<ByteArray?>(null) }; var file by remember { mutableStateOf("") }; var table by remember { mutableStateOf<Table?>(null) }; var p by remember { mutableStateOf(ImportProfile("", "")) }; var known by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var done by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf(false) }; var remember_ by remember { mutableStateOf(true) }
     fun load(b: ByteArray, d: Char? = null) { try { val t = TableReader.read(b, d); val hit = s.config.profiles.firstOrNull { Importer.matches(it, t) }; table = t; known = hit != null; p = (hit ?: Importer.suggest(t, file.substringBeforeLast('.').take(40).ifEmpty { "Neues Profil" })).copy(delimiter = d?.toString() ?: hit?.delimiter ?: ""); edit = p.maps.isEmpty(); err = null } catch (x: Exception) { table = null; err = x.message ?: "Die Datei lässt sich nicht lesen." } }

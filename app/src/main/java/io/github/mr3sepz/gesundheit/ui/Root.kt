@@ -40,7 +40,7 @@ val LocalNav = staticCompositionLocalOf { Nav() }
 fun rememberNow(): LocalDateTime { var n by remember { mutableStateOf(LocalDateTime.now()) }; LaunchedEffect(Unit) { while (true) { delay(60_000 - System.currentTimeMillis() % 60_000); n = LocalDateTime.now() } }; return n }
 
 @Composable
-fun Root(s: State) {
+fun Root(s: AppState) {
     val nav = remember { Nav() }
     CompositionLocalProvider(LocalNav provides nav) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -58,7 +58,7 @@ fun Root(s: State) {
 }
 
 @Composable
-private fun Welcome(s: State) {
+private fun Welcome(s: AppState) {
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Store.config { it.copy(welcomed = true) } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).systemBarsPadding().padding(24.dp).widthIn(max = 600.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Gesundheits-Assistent", style = MaterialTheme.typography.headlineMedium)
@@ -73,7 +73,7 @@ private fun Welcome(s: State) {
 private data class Tab(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 @Composable
-private fun Main(s: State, nav: Nav) {
+private fun Main(s: AppState, nav: Nav) {
     val now = rememberNow(); val snap = remember(s.entries, s.config.person, now) { Snapshot(s.entries, now, s.config.person) }
     val msgs = remember(snap) { Messages.evaluate(snap) }
     LaunchedEffect(msgs) { val gone = s.config.doneMsgs - msgs.map { it.code }.toSet(); if (gone.isNotEmpty()) Store.config { it.copy(doneMsgs = it.doneMsgs - gone) } }

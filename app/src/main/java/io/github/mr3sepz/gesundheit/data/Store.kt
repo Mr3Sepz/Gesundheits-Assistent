@@ -23,7 +23,7 @@ private class Db(c: Context) : SQLiteOpenHelper(c, "gesundheit.db", null, 1) {
 }
 
 /** entries ist immer absteigend nach Zeit sortiert. */
-data class State(val entries: List<Entry> = emptyList(), val plans: List<MedPlan> = emptyList(), val config: Config = Config(), val loaded: Boolean = false, val error: String? = null)
+data class AppState(val entries: List<Entry> = emptyList(), val plans: List<MedPlan> = emptyList(), val config: Config = Config(), val loaded: Boolean = false, val error: String? = null)
 
 /** Einzige Stelle, die Daten liest und schreibt. Alle Änderungen laufen nacheinander auf einem Hintergrund-Thread. */
 object Store {
@@ -31,12 +31,12 @@ object Store {
     private lateinit var db: Db
     private val io = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     val scope = CoroutineScope(SupervisorJob() + io)
-    private val flow = MutableStateFlow(State())
-    val state: StateFlow<State> = flow
+    private val flow = MutableStateFlow(AppState())
+    val state: StateFlow<AppState> = flow
     private val order = compareByDescending<Entry> { it.at }.thenByDescending { it.id }
 
     fun init(c: Context) { app = c.applicationContext; db = Db(app); scope.launch { load() } }
-    suspend fun ready(): State { withContext(io) { if (!flow.value.loaded) load() }; return flow.value }
+    suspend fun ready(): AppState { withContext(io) { if (!flow.value.loaded) load() }; return flow.value }
 
     private fun load() {
         try {
@@ -48,9 +48,9 @@ object Store {
             d.rawQuery("SELECT id,json FROM plan", null).use { c -> while (c.moveToNext()) p += MedPlan.fromJson(Json.obj(c.getString(1))).copy(id = c.getLong(0)) }
             val cfg = d.rawQuery("SELECT v FROM kv WHERE k='config'", null).use { c -> if (c.moveToFirst()) Config.fromJson(Json.obj(c.getString(0))) else Config() }
             Catalog.custom = cfg.customs
-            flow.value = State(e.sortedWith(order), p, cfg, true)
+            flow.value = AppState(e.sortedWith(order), p, cfg, true)
             fillSchedule()
-        } catch (x: Exception) { flow.value = State(loaded = true, error = "Die Daten konnten nicht gelesen werden: ${x.message}") }
+        } catch (x: Exception) { flow.value = AppState(loaded = true, error = "Die Daten konnten nicht gelesen werden: ${x.message}") }
     }
     private fun attrs(s: String): Map<String, String> = if (s == "{}") emptyMap() else Json.obj(s).mapValues { it.value.toString() }
 

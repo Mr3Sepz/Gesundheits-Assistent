@@ -123,7 +123,7 @@ class CoreTest {
         // Eigener Export lässt sich wieder einlesen
         val t = TableReader.read(Exporter.csv(l.take(1)).toByteArray()); assertEquals("01.01.2030 08:00", t.rows[0][0])
         val s = Summary.compare(Summary(l, LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 31)), null) { 0 }; assertTrue(s.any { it.first.startsWith("Blutdruck") }); assertTrue(s.any { it.first.startsWith("LDL") })
-        val g = Target(T.WEIGHT, 70.0, LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 21)).progress(listOf(Entry(type = T.WEIGHT, at = LocalDateTime.of(2030, 1, 1, 8, 0), v1 = 80.0), Entry(type = T.WEIGHT, at = now, v1 = 75.0)), now, Person())!!
+        val g = Goal(T.WEIGHT, 70.0, LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 21)).progress(listOf(Entry(type = T.WEIGHT, at = LocalDateTime.of(2030, 1, 1, 8, 0), v1 = 80.0), Entry(type = T.WEIGHT, at = now, v1 = 75.0)), now, Person())!!
         assertEquals(0.5, g.done, 1e-9); assertEquals(11L, g.daysLeft)
     }
 }

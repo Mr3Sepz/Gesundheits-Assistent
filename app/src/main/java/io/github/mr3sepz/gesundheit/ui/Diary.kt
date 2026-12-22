@@ -27,7 +27,7 @@ data class DiaryFilter(val types: Set<String> = emptySet(), val days: Int = 0, v
 val periods = listOf(0 to "Alles", 1 to "Heute", 7 to "7 Tage", 14 to "14 Tage", 21 to "21 Tage", 30 to "30 Tage", 61 to "2 Monate", 91 to "3 Monate", 182 to "6 Monate", 365 to "1 Jahr", -1 to "Eigener Zeitraum")
 
 @Composable
-fun DiaryTab(s: State, now: LocalDateTime) {
+fun DiaryTab(s: AppState, now: LocalDateTime) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val f = nav.filter; var filter by remember { mutableStateOf(false) }; var del by remember { mutableStateOf<Entry?>(null) }
     val list = remember(s.entries, f, now) { f.apply(s.entries, now) }
     Column(Modifier.fillMaxSize()) {
@@ -68,7 +68,7 @@ private fun EntryRow(e: Entry, c: Config, now: LocalDateTime, i: Int, onClick: (
 }
 
 @Composable
-fun FilterDialog(s: State, f0: DiaryFilter, onClose: () -> Unit, onApply: (DiaryFilter) -> Unit) {
+fun FilterDialog(s: AppState, f0: DiaryFilter, onClose: () -> Unit, onApply: (DiaryFilter) -> Unit) {
     var f by remember { mutableStateOf(f0) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
     AlertDialog(onClose, { TextButton({ onApply(f) }) { Text("Anwenden") } }, dismissButton = { TextButton({ onApply(DiaryFilter(table = f.table)) }) { Text("Zurücksetzen") } }, title = { Text("Tagebuch filtern") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

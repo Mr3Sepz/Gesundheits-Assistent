@@ -18,7 +18,7 @@ import io.github.mr3sepz.gesundheit.data.*
 import java.time.LocalDate
 
 @Composable
-fun SettingsPage(s: State) {
+fun SettingsPage(s: AppState) {
     val nav = LocalNav.current; val c = s.config; val ctx = LocalContext.current; fun set(f: (Config) -> Config) = Store.config(f)
     Page("Einstellungen", nav::back) {
         Panel("Aussehen") {
@@ -41,7 +41,7 @@ fun SettingsPage(s: State) {
 }
 
 @Composable
-fun PersonPage(s: State) {
+fun PersonPage(s: AppState) {
     val nav = LocalNav.current; val p = s.config.person; fun set(f: (Person) -> Person) = Store.config { it.copy(person = f(it.person)) }
     @Composable fun q(t: String, v: Boolean, h: String? = null, f: (Person, Boolean) -> Person) = Toggle(t, v, h) { x -> set { f(it, x) } }
     Page("Basisdaten zur Person", nav::back) {
@@ -58,21 +58,21 @@ fun PersonPage(s: State) {
 }
 
 @Composable
-fun TargetsPage(s: State) {
-    val nav = LocalNav.current; var edit by remember { mutableStateOf<Target?>(null) }; var orig by remember { mutableStateOf<Target?>(null) }
+fun TargetsPage(s: AppState) {
+    val nav = LocalNav.current; var edit by remember { mutableStateOf<Goal?>(null) }; var orig by remember { mutableStateOf<Goal?>(null) }
     fun name(id: String) = Catalog.get(id)?.short ?: "Gesundheitsindex"
-    Page("Ziele", nav::back, bottom = { Btn("Neues Ziel", { orig = null; edit = Target(T.WEIGHT, Double.NaN, LocalDate.now(), LocalDate.now().plusMonths(3)) }, primary = true, icon = Icons.Default.Add) }) {
+    Page("Ziele", nav::back, bottom = { Btn("Neues Ziel", { orig = null; edit = Goal(T.WEIGHT, Double.NaN, LocalDate.now(), LocalDate.now().plusMonths(3)) }, primary = true, icon = Icons.Default.Add) }) {
         if (s.config.targets.isEmpty()) Text("Leg zum Beispiel ein Ziel für Gewicht, Taille, Rauchen oder den Gesundheitsindex fest.")
         s.config.targets.forEach { t -> val u = Catalog.get(t.metric)?.unit(s.config.unit(t.metric)) ?: MUnit("Punkte"); Panel(name(t.metric), onClick = { orig = t; edit = t }) { Text("Ziel: ${u.format(t.goal)} ${u.label}"); Small("${t.from.format(dDate)} bis ${t.to.format(dDate)}") } } }
     edit?.let { t -> val m = Catalog.get(t.metric); val u = m?.unit(s.config.unit(t.metric)) ?: MUnit("Punkte"); var v by remember(t.metric) { mutableStateOf(if (t.goal.isNaN()) "" else u.format(t.goal)) }; val n = parseNumber(v)?.let { u.toBase(it) }?.takeIf { if (m != null) it in m.min..m.max else it in 0.0..100.0 }
         AlertDialog({ edit = null }, { TextButton({ val r = t.copy(goal = n!!); Store.config { c -> c.copy(targets = c.targets.filter { it != orig && it.metric != r.metric } + r) }; edit = null }, enabled = n != null && t.from < t.to) { Text("Speichern") } }, dismissButton = { Row { if (orig != null) TextButton({ Store.config { c -> c.copy(targets = c.targets - orig!!) }; edit = null }) { Text("Löschen") }; TextButton({ edit = null }) { Text("Abbrechen") } } }, title = { Text(if (orig == null) "Neues Ziel" else "Ziel bearbeiten") }, text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Choice("Wert", (listOf(T.WEIGHT, T.WAIST, T.SMOK) + Target.INDEX + Catalog.all.filter { it.kind == Kind.VALUE && it.id !in setOf(T.WEIGHT, T.WAIST, T.SMOK, T.HEIGHT, T.TEMP) }.map { it.id }).map { it to name(it) }, t.metric, { edit = t.copy(metric = it, goal = Double.NaN) })
+            Choice("Wert", (listOf(T.WEIGHT, T.WAIST, T.SMOK) + Goal.INDEX + Catalog.all.filter { it.kind == Kind.VALUE && it.id !in setOf(T.WEIGHT, T.WAIST, T.SMOK, T.HEIGHT, T.TEMP) }.map { it.id }).map { it to name(it) }, t.metric, { edit = t.copy(metric = it, goal = Double.NaN) })
             Field("Zielwert", v, { v = it }, number = true, suffix = u.label); DateField("Von", t.from, { edit = t.copy(from = it, goal = n ?: Double.NaN) }, Modifier.fillMaxWidth()); DateField("Bis", t.to, { edit = t.copy(to = it, goal = n ?: Double.NaN) }, Modifier.fillMaxWidth())
             if (t.metric == T.WEIGHT) s.entries.firstOrNull { it.type == T.HEIGHT }?.v1?.let { h -> n?.let { Small("Entspricht einem BMI von ${fmt(it / (h / 100 * h / 100), 1)}") } } } }) }
 }
 
 @Composable
-fun CustomsPage(s: State) {
+fun CustomsPage(s: AppState) {
     val nav = LocalNav.current; var edit by remember { mutableStateOf<Metric?>(null) }; var del by remember { mutableStateOf<Metric?>(null) }
     Page("Eigene Felder", nav::back, bottom = { Btn("Neues Feld", { edit = Catalog.custom("C" + System.currentTimeMillis(), "", "", 1) }, primary = true, icon = Icons.Default.Add) }) {
         Text("Eigene Felder erscheinen bei „Neuer Eintrag“, im Import, in Diagrammen und Tabellen.")

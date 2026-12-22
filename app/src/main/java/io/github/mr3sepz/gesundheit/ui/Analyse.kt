@@ -27,7 +27,7 @@ import kotlinx.coroutines.withContext
 private object Sel { var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false) }
 
 @Composable
-fun AnalyseTab(s: State, now: LocalDateTime) {
+fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val layer = rememberGraphicsLayer(); val bg = MaterialTheme.colorScheme.background
     val chartable = Catalog.all.filter { it.kind in setOf(Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
     val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || it.cat == Cat.PRESSURE) }
@@ -78,7 +78,7 @@ fun AnalyseTab(s: State, now: LocalDateTime) {
     }
 }
 /** Beim Gewicht ergeben sich die Linien aus Körpergröße und BMI-Grenzen. */
-private fun refs(s: State, m: Metric, now: LocalDateTime): List<RefLine> {
+private fun refs(s: AppState, m: Metric, now: LocalDateTime): List<RefLine> {
     val h = s.entries.firstOrNull { it.type == T.HEIGHT && it.at <= now }?.v1?.div(100); val goal = s.config.targets.firstOrNull { it.metric == m.id }?.let { RefLine(it.goal, "Ziel", 0) }
     return (if (m.id == T.WEIGHT && h != null) listOf(RefLine(18.5 * h * h, "", 2), RefLine(s.config.person.maxBmi * h * h, "", 2)) else if (m.id == T.WAIST) listOf(RefLine(s.config.person.waistLimit, "", 2)) else if (m.id == T.HDL && !s.config.person.male) listOf(RefLine(46.0, "", 1)) else m.refs) + listOfNotNull(goal)
 }
@@ -90,7 +90,7 @@ private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: St
     LineChart(series, refs, unit, Sel.trend) }
 
 @Composable
-fun ComparePage(s: State) {
+fun ComparePage(s: AppState) {
     val nav = LocalNav.current; val t = LocalDate.now(); val ctx = LocalContext.current
     var a0 by remember { mutableStateOf(t.minusDays(29)) }; var a1 by remember { mutableStateOf(t) }; var b0 by remember { mutableStateOf(t.minusDays(59)) }; var b1 by remember { mutableStateOf(t.minusDays(30)) }; var two by remember { mutableStateOf(true) }
     val r = remember(s.entries, a0, a1, b0, b1, two) { if (a0 > a1 || two && b0 > b1) null else Summary.compare(Summary(s.entries, a0, a1), if (two) Summary(s.entries, b0, b1) else null) { s.config.unit(it) } }

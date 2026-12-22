@@ -10,7 +10,7 @@ enum class Look(val title: String) { MATERIAL("Material You"), CLASSIC("Classic 
 data class Config(
     val look: Look = Look.MATERIAL, val dark: Int = 0, val dynamic: Boolean = true,
     val units: Map<String, Int> = emptyMap(), val person: Person = Person(), val rules: BpRules = BpRules(),
-    val targets: List<Target> = emptyList(), val profiles: List<ImportProfile> = emptyList(), val customs: List<Metric> = emptyList(),
+    val targets: List<Goal> = emptyList(), val profiles: List<ImportProfile> = emptyList(), val customs: List<Metric> = emptyList(),
     val hiddenMsgs: Map<String, String> = emptyMap(), val doneMsgs: Set<String> = emptySet(),
     val stool: Boolean = false, val remind: Boolean = true, val recheckMin: Int = 30, val repeatMin: Int = 60, val daysBack: Int = 1,
     val backupFolder: String? = null, val backupEvery: Int = 7, val lastBackup: String? = null, val backupError: String? = null, val welcomed: Boolean = false,
@@ -43,7 +43,7 @@ data class Config(
                     b("kidney", false, p), b("organ", false, p), b("bpTreatment", false, p), b("lipidTreatment", false, p), b("arrhythmia", false, p), b("atrialFib", false, p), b("famCardio", false, p),
                     b("famDiabClose", false, p), b("famDiabFar", false, p), b("vegetables", false, p), b("activeWork", false, p)),
                 rules = BpRules((r["day"] as? String)?.let { LocalTime.parse(it) } ?: d.rules.dayStart, (r["night"] as? String)?.let { LocalTime.parse(it) } ?: d.rules.nightStart, b("skipFlagged", false, r), b("weighted", false, r)),
-                targets = list("targets").map { Target.fromJson(it) }, profiles = list("profiles").map { ImportProfile.fromJson(it) }, customs = list("customs").map { Catalog.customFromJson(it) },
+                targets = list("targets").map { Goal.fromJson(it) }, profiles = list("profiles").map { ImportProfile.fromJson(it) }, customs = list("customs").map { Catalog.customFromJson(it) },
                 hiddenMsgs = map("hidden").mapValues { it.value as String }, doneMsgs = (j["done"] as? List<String>).orEmpty().toSet(),
                 stool = b("stool", false), remind = b("remind", true), recheckMin = i("recheck", 30), repeatMin = i("repeat", 60), daysBack = i("daysBack", 1),
                 backupFolder = j["backupFolder"] as? String, backupEvery = i("backupEvery", 7), lastBackup = j["lastBackup"] as? String, backupError = j["backupError"] as? String, welcomed = b("welcomed", false))

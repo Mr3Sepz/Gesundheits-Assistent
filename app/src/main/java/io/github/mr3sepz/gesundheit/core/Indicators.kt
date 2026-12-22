@@ -113,7 +113,7 @@ class Snapshot(entries: List<Entry>, val now: LocalDateTime, val p: Person) {
 }
 
 /** Ziel mit Start, Zielwert und Zeitraum. metric = Messwert-ID oder INDEX. */
-data class Target(val metric: String, val goal: Double, val from: LocalDate, val to: LocalDate) {
+data class Goal(val metric: String, val goal: Double, val from: LocalDate, val to: LocalDate) {
     data class Progress(val start: Double, val now: Double, val done: Double, val time: Double, val daysLeft: Long, val days: Long)
     fun progress(all: List<Entry>, today: LocalDateTime, p: Person): Progress? {
         fun at(t: LocalDateTime): Double? = if (metric == INDEX) Snapshot(all, t, p).index else all.filter { it.type == metric && it.at <= t }.maxByOrNull { it.at }?.v1
@@ -125,5 +125,5 @@ data class Target(val metric: String, val goal: Double, val from: LocalDate, val
     }
     fun toJson() = mapOf("metric" to metric, "goal" to goal, "from" to from.toString(), "to" to to.toString())
     companion object { const val INDEX = "INDEX"
-        fun fromJson(j: Map<String, Any?>) = Target(j["metric"] as String, j["goal"] as Double, LocalDate.parse(j["from"] as String), LocalDate.parse(j["to"] as String)) }
+        fun fromJson(j: Map<String, Any?>) = Goal(j["metric"] as String, j["goal"] as Double, LocalDate.parse(j["from"] as String), LocalDate.parse(j["to"] as String)) }
 }

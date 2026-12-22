@@ -25,7 +25,7 @@ private fun Fact(label: String, value: String?, note: String? = null, level: Int
 fun Mean.text() = "${fmt(sys)}/${fmt(dia)}"
 
 @Composable
-fun HomeTab(s: State, x: Snapshot, warnings: Int) {
+fun HomeTab(s: AppState, x: Snapshot, warnings: Int) {
     val nav = LocalNav.current; val c = s.config; var info by remember { mutableStateOf<Pair<String, String>?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = 72.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (s.config.backupError != null) Panel("Sicherung prüfen", onClick = { nav.go(Screen.Data) }) { Text(s.config.backupError, color = MaterialTheme.colorScheme.error) }
@@ -78,7 +78,7 @@ private fun MedDue(e: Entry, now: LocalDateTime) = Column(Modifier.fillMaxWidth(
 }
 
 @Composable
-fun MessagesTab(s: State, all: List<Msg>, now: LocalDateTime) {
+fun MessagesTab(s: AppState, all: List<Msg>, now: LocalDateTime) {
     var showAll by remember { mutableStateOf(false) }; val nav = LocalNav.current; val list = if (showAll) all else all.filter { visible(it, s.config, now) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Toggle("Auch zurückgestellte und erledigte zeigen", showAll) { showAll = it } }

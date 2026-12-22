@@ -23,7 +23,7 @@ object Backup {
     private const val AUTO = "gesundheit-backup-auto-"
     fun fileName() = "gesundheit-backup-" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm")) + ".zip"
 
-    fun create(s: State): ByteArray {
+    fun create(s: AppState): ByteArray {
         val json = Json.write(mapOf("format" to 1, "app" to BuildConfig.VERSION_NAME, "created" to LocalDateTime.now().withNano(0).toString(),
             "entries" to s.entries.map { e -> mapOf("type" to e.type, "at" to e.at.toString(), "v1" to e.v1, "v2" to e.v2, "v3" to e.v3, "note" to e.note.ifEmpty { null }, "attrs" to e.attrs.ifEmpty { null }, "source" to e.source.ifEmpty { null }) },
             "plans" to s.plans.map { it.toJson() }, "config" to s.config.toJson()))

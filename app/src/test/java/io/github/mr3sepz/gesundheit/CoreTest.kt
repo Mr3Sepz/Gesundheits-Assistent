@@ -1,0 +1,129 @@
+package io.github.mr3sepz.gesundheit
+
+import io.github.mr3sepz.gesundheit.core.*
+import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
+import java.time.*
+import java.util.zip.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Alle Werte in diesen Tests sind erfunden. */
+class CoreTest {
+    private val now = LocalDateTime.of(2030, 1, 10, 12, 0)
+    private fun bp(t: String, s: Int, d: Int, p: Int = 60, a: Map<String, String> = emptyMap()) = Entry(type = T.PRESS, at = LocalDateTime.parse(t), v1 = s.toDouble(), v2 = d.toDouble(), v3 = p.toDouble(), attrs = a)
+
+    // Aufbau wie ein Uhren-Export: unsichtbares Zeichen vor dem Datum, „--“ für leer, Komma im Datum
+    private val watch = "Datum und Uhrzeit,Systolisch (mmHg),Diastolisch (mmHg),Herzfrequenz (bpm),Ergebnisse,Aktivitäten vor der Messung auswählen,Datenquelle,Hinweis\n" +
+        "\"\u200b02.01.2030, 03:10\",100,50,40,Normal,--,Testuhr,--\n\"\u200b02.01.2030, 01:10\",110,60,50,Normal,--,Testuhr,Bewegung. Wert ungenau.\n" +
+        "\"\u200b01.01.2030, 20:00\",120,70,60,Normal,--,Testuhr,--\n\"\u200b01.01.2030, 08:00\",130,80,70,Normal,Kaffee,Testuhr,--\n"
+
+    @Test fun watchImport() {
+        val t = TableReader.read(watch.toByteArray()); val p = Importer.suggest(t); val r = Importer.run(t, p)
+        assertEquals(4, r.entries.size); assertTrue(r.errors.isEmpty())
+        val e = r.entries[0]; assertEquals(LocalDateTime.of(2030, 1, 2, 3, 10), e.at); assertEquals(100.0, e.v1!!, 0.0); assertEquals(50.0, e.v2!!, 0.0); assertEquals(40.0, e.v3!!, 0.0)
+        assertEquals("Testuhr", e.source); assertNull(e.attrs["flag"]); assertNotNull(r.entries[1].attrs["flag"]); assertEquals("Kaffee", r.entries[3].attrs["act"])
+        assertEquals(4, Importer.run(t, p, r.entries).duplicates)
+        assertEquals(p, ImportProfile.fromJson(Json.obj(Json.write(p.toJson()))))
+    }
+
+    @Test fun averages() {
+        val t = TableReader.read(watch.toByteArray()); val e = Importer.run(t, Importer.suggest(t)).entries
+        val a = Pressure.averages(e, BpRules()).associateBy { it.type }
+        assertEquals(125.0, a[T.PRESS_DAY]!!.v1!!, 1e-9); assertEquals(105.0, a[T.PRESS_NIGHT]!!.v1!!, 1e-9); assertEquals(115.0, a[T.PRESS_24H]!!.v1!!, 1e-9)
+        assertTrue(a.values.all { it.at.toLocalDate() == LocalDate.of(2030, 1, 1) && it.calculated && it.attrs["full"] == "0" })
+        // zeitgewichtet: 16 h Tag, 8 h Nacht
+        assertEquals(125 * 2 / 3.0 + 105 / 3.0, Pressure.averages(e, BpRules(weighted24h = true)).first { it.type == T.PRESS_24H }.v1!!, 1e-9)
+        // markierte Messung ausgeschlossen: nur noch ein Nachtwert, also kein Nacht- und kein 24-h-Wert
+        assertEquals(listOf(T.PRESS_DAY), Pressure.averages(e, BpRules(skipFlagged = true)).map { it.type })
+        // Eingetragener Durchschnitt hat Vorrang
+        val manual = Entry(type = T.PRESS_DAY, at = LocalDateTime.of(2030, 1, 1, 10, 0), v1 = 111.0, v2 = 71.0)
+        assertFalse(Pressure.averages(e + manual, BpRules()).any { it.type == T.PRESS_DAY })
+    }
+
+    @Test fun nightBoundaries() {
+        val r = BpRules(); assertTrue(r.isNight(LocalTime.of(22, 0))); assertTrue(r.isNight(LocalTime.of(5, 59))); assertFalse(r.isNight(LocalTime.of(6, 0))); assertFalse(r.isNight(LocalTime.of(21, 59)))
+        val l = BpRules(LocalTime.of(8, 0), LocalTime.of(0, 30)); assertFalse(l.isNight(LocalTime.of(0, 10))); assertTrue(l.isNight(LocalTime.of(0, 30))); assertEquals(7.5, l.nightHours, 1e-9)
+        assertEquals(LocalDate.of(2030, 1, 1), l.bucket(LocalDateTime.of(2030, 1, 2, 7, 59)))
+    }
+
+    @Test fun otherTables() {
+        val de = TableReader.read("Gerät X\nDatum;Uhrzeit;Gewicht (kg);Körperfett (%)\n03.02.2030;07:15;70,5;20,1\n04.02.2030;07:20;abc;20,0\n".toByteArray(Charset.forName("windows-1252")))
+        val r = Importer.run(de, Importer.suggest(de)); assertEquals(3, r.entries.size); assertEquals(1, r.errors.size); assertTrue(r.errors[0].startsWith("Zeile"))
+        assertEquals(70.5, r.entries.first { it.type == T.WEIGHT }.v1!!, 1e-9); assertEquals(LocalTime.of(7, 15), r.entries[0].at.toLocalTime())
+        val us = TableReader.read("Date\tLDL (mmol/L)\n1/2/2030 8:00 PM\t3.0\n1/25/2030 8:00 AM\t2.5\n".toByteArray())
+        val u = Importer.run(us, Importer.suggest(us)).entries; assertEquals(LocalDateTime.of(2030, 1, 2, 20, 0), u[0].at); assertEquals(116.0, u[0].v1!!, 0.1)
+        assertTrue(Importer.run(TableReader.read("Datum;Systolisch;Diastolisch\n01.01.2030 08:00;70;120\n".toByteArray()), ImportProfile("x", "Datum", maps = listOf(ColMap("Systolisch", "PRESS.1"), ColMap("Diastolisch", "PRESS.2")))).entries.isEmpty())
+    }
+
+    @Test fun xlsx() {
+        val b = ByteArrayOutputStream(); ZipOutputStream(b).use { z ->
+            fun f(n: String, s: String) { z.putNextEntry(ZipEntry(n)); z.write(s.toByteArray()); z.closeEntry() }
+            f("xl/sharedStrings.xml", "<sst><si><t>Datum</t></si><si><t>Vitamin D (nmol/l)</t></si></sst>")
+            f("xl/worksheets/sheet1.xml", "<worksheet><sheetData><row><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row><row><c r=\"A2\"><v>47484.5</v></c><c r=\"B2\"><v>49.92</v></c></row></sheetData></worksheet>") }
+        val t = TableReader.read(b.toByteArray()); val e = Importer.run(t, Importer.suggest(t)).entries.single()
+        assertEquals(T.VIT_D, e.type); assertEquals(20.0, e.v1!!, 1e-6); assertEquals(LocalDateTime.of(2030, 1, 1, 12, 0), e.at)
+    }
+
+    @Test fun dates() {
+        val x = LocalDateTime.of(2030, 12, 22, 9, 5)
+        for (s in listOf("22.12.2030, 09:05", "2030-12-22T09:05:33", "2030/12/22 9:05", "22 Dez 2030 09:05", "Dec 22, 2030 9:05 AM", "22.12.30 09:05")) assertEquals(s, x, DateGuess.parse(s))
+        assertEquals(x, DateGuess.parse("2030-12-22T08:05:00Z", zoneId = ZoneId.of("Europe/Berlin"))); assertEquals(x, DateGuess.parse("12/22/2030 09:05", DateGuess.MDY))
+        assertNull(DateGuess.parse("120")); assertNull(DateGuess.parse("99.99.2030")); assertNull(DateGuess.parse("--"))
+    }
+
+    @Test fun units() {
+        assertEquals(1.0, Catalog.get(T.GLUC)!!.units[1].fromBase(18.0156), 1e-6); assertEquals(38.0, Catalog.get(T.TEMP)!!.units[1].toBase(100.4), 1e-6)
+        assertEquals(73.8, Catalog.get(T.VIT_B12)!!.units[1].fromBase(100.0), 1e-6)
+        for (m in Catalog.builtIn) for (u in m.units) assertEquals(12.0, u.toBase(u.fromBase(12.0)), 1e-9)
+        assertEquals(1234.5, parseNumber("1.234,5")!!, 0.0); assertEquals(1234.5, parseNumber("1,234.5")!!, 0.0)
+        assertEquals(Catalog.builtIn.size, Catalog.builtIn.map { it.id }.toSet().size)
+    }
+
+    @Test fun medication() {
+        val p = MedPlan(1, "A", 5.0, start = LocalDateTime.of(2030, 1, 9, 12, 0), times = listOf(LocalTime.of(8, 0) to 1.0, LocalTime.of(20, 0) to 0.5))
+        val m = Med.missing(listOf(p), emptyList(), now, 2); assertEquals(listOf("2030-01-09T20:00", "2030-01-10T08:00", "2030-01-10T20:00", "2030-01-11T08:00", "2030-01-11T20:00"), m.map { it.at.toString() })
+        assertTrue(Med.missing(listOf(p), m, now, 2).isEmpty())
+        assertEquals(3, Med.doses(p.copy(limitDoses = 2.5), p.start, now.plusYears(1)).size)
+        assertEquals(6, Med.doses(p.copy(mode = Med.EVERY_HOURS, everyHours = 8, limitDays = 2), p.start, now.plusYears(1)).size)
+        assertEquals(listOf(9, 11, 13), Med.doses(p.copy(mode = Med.EVERY_2_DAYS, times = listOf(LocalTime.of(20, 0) to 1.0)), p.start, LocalDateTime.of(2030, 1, 14, 0, 0)).map { it.at.dayOfMonth })
+        assertEquals(1.5, Med.fraction("1 1/2")!!, 0.0); assertEquals(0.5, Med.fraction("1/2")!!, 0.0); assertNull(Med.fraction("1/0"))
+        assertEquals(p, MedPlan.fromJson(Json.obj(Json.write(p.toJson()))))
+    }
+
+    @Test fun indicators() {
+        fun e(t: String, v: Double) = Entry(type = t, at = now.minusDays(1), v1 = v)
+        val p = Person(birth = LocalDate.of(1980, 1, 1), male = true, famDiabFar = true)
+        val s = Snapshot(listOf(e(T.HEIGHT, 200.0), e(T.WEIGHT, 104.0), e(T.WAIST, 95.0), bp("2030-01-09T08:00", 150, 85)), now, p)
+        assertEquals(26.0, s.bmi!!, 1e-9); assertEquals(2 + 1 + 3 + 2 + 1 + 3, s.findrisc!!.points); assertEquals(2, s.findrisc!!.level)
+        assertEquals(1, s.cardioRisk!!.level.coerceAtMost(1)); assertEquals(100 - 10.5 - 0.5 - 2 - 1.25, s.index!!, 1e-6)
+        val m = Messages.evaluate(s).map { it.code }; assertTrue("BP_2" in m); assertFalse("BP_CRISIS" in m)
+        assertTrue("BP_CRISIS" in Messages.evaluate(Snapshot(listOf(bp("2030-01-10T08:00", 185, 100)), now, p)).map { it.code })
+        assertNull(Snapshot(emptyList(), now, Person()).index)
+        assertFalse(Messages.evaluate(Snapshot(emptyList(), now, Person())).any { it.level > 0 })
+    }
+
+    @Test fun legacy() {
+        fun row(id: Long, at: String, t: String, d: String? = null, v: List<Double?>, c: String? = null, a: String? = null, b: String? = null, times: List<Pair<String, Double>> = emptyList()) =
+            LegacyRow(id, at, t, d, v + List(6 - v.size) { null }, c, null, 1, a, b, times)
+        val r = Legacy.convert(listOf(row(1, "2030-01-01 08:00", "PRESS", v = listOf(120.0, 80.0, 60.0, 1.0), c = "DOCTOR"), row(2, "2030-01-01", "WEIGHT", v = listOf(70.0)),
+            row(3, "2030-01-02 07:00", "MEDICINE", "ABC", listOf(5.0, null, null, 1.0, -1.0), "mg", "0", "0", listOf("8:00" to 1.0)),
+            row(4, "2030-01-03 08:00", "MEDICINE", "ABC", listOf(5.0, 1.0, null, 0.0), "mg", "4"), row(5, "2030-01-05 09:00", "MEDICINE", "ABC", listOf(5.0), "mg", "2"), row(6, "kaputt", "WEIGHT", v = listOf(1.0))), now)
+        assertEquals(3, r.entries.size); assertEquals(1, r.skipped); assertEquals("R", r.entries[0].attrs["arm"]); assertEquals("DOCTOR", r.entries[0].attrs["cond"]); assertEquals("1", r.entries[0].attrs["rhythm"])
+        val p = r.plans.single(); assertEquals(LocalDateTime.of(2030, 1, 5, 9, 0), p.end); assertEquals(LocalTime.of(8, 0), p.times[0].first); assertEquals("1", r.entries[2].attrs["plan"]); assertEquals(Med.TAKEN, r.entries[2].attrs["status"])
+    }
+
+    @Test fun exportAndSummary() {
+        val l = listOf(bp("2030-01-01T08:00", 120, 80), Entry(type = T.LDL, at = now, v1 = 100.0, note = "=1+1;x"))
+        val c = Exporter.csv(l) { if (it == T.LDL) 1 else 0 }; assertTrue(c, "2,59" in c); assertTrue("\"'=1+1;x\"" in c); assertTrue(";120;80;60;mmHg" in c)
+        // Eigener Export lässt sich wieder einlesen
+        val t = TableReader.read(Exporter.csv(l.take(1)).toByteArray()); assertEquals("01.01.2030 08:00", t.rows[0][0])
+        val s = Summary.compare(Summary(l, LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 31)), null) { 0 }; assertTrue(s.any { it.first.startsWith("Blutdruck") }); assertTrue(s.any { it.first.startsWith("LDL") })
+        val g = Target(T.WEIGHT, 70.0, LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 21)).progress(listOf(Entry(type = T.WEIGHT, at = LocalDateTime.of(2030, 1, 1, 8, 0), v1 = 80.0), Entry(type = T.WEIGHT, at = now, v1 = 75.0)), now, Person())!!
+        assertEquals(0.5, g.done, 1e-9); assertEquals(11L, g.daysLeft)
+    }
+}

@@ -1,0 +1,107 @@
+@file:OptIn(ExperimentalLayoutApi::class)
+package io.github.mr3sepz.gesundheit.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.mr3sepz.gesundheit.core.*
+import io.github.mr3sepz.gesundheit.data.*
+import java.io.ByteArrayOutputStream
+import java.time.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private object Sel { var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false) }
+
+@Composable
+fun AnalyseTab(s: State, now: LocalDateTime) {
+    val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val layer = rememberGraphicsLayer(); val bg = MaterialTheme.colorScheme.background
+    val chartable = Catalog.all.filter { it.kind in setOf(Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
+    val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || it.cat == Cat.PRESSURE) }
+    val chosen = Sel.types[Sel.cat]?.filter { t -> metrics.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else metrics.take(4).map { it.id }.toSet())
+    val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
+    val data = remember(s.entries, chosen, from, to) { s.entries.filter { it.type in chosen && it.at.toLocalDate() in from..to } }
+    val shown = metrics.filter { it.id in chosen }
+    val head: @Composable ColumnScope.() -> Unit = {
+        Chips(cats.map { it.name to it.title }, setOf(Sel.cat.name)) { Sel.cat = Cat.valueOf(it) }
+        if (metrics.size > 1) { HorizontalDivider(); Chips(metrics.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, chosen) { t -> val n = if (t in chosen) chosen - t else chosen + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
+        Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
+        if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
+            if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
+            IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
+    }
+    if (Sel.table) Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f, false).heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = head)
+        if (data.isEmpty()) Text("Für diesen Zeitraum gibt es keine Werte.", Modifier.padding(16.dp)) else {
+            // Laborwerte und Durchschnitte eines Zeitpunkts stehen in einer Zeile, jede Art hat ihre Spalte.
+            val rows = remember(data) { data.groupBy { if (it.type in T.PRESSURES && it.type != T.PRESS) it.at.toLocalDate().atStartOfDay() else it.at }.toSortedMap(compareByDescending { it }).toList() }
+            val pulse = shown.any { it.kind == Kind.PRESSURE }
+            val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
+            DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
+                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) } } + if (pulse) listOf(l.firstNotNullOfOrNull { it.v3 }?.let { fmt(it) } ?: "") else emptyList() },
+                { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
+    else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        val x = LocalExtra.current
+        Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
+            else if (Sel.cat == Cat.PRESSURE) {
+                val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) m.short + " " else ""
+                    listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
+                val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value, it.label, x.series[it.series]) } else emptyList()
+                Block("Blutdruck", series, refs, "mmHg"); val p = data.filter { it.type == T.PRESS || T.PRESS !in chosen }.mapNotNull { e -> e.v3?.let { e.at to it } }
+                if (p.isNotEmpty()) Block("Puls", listOf(Series("Puls", x.series[3], p)), emptyList(), "pro Minute")
+            } else shown.groupBy { it.unit(s.config.unit(it.id)).label }.forEach { (u, ms) ->
+                val series = ms.mapIndexed { i, m -> val un = m.unit(s.config.unit(m.id)); Series(m.short, x.series[i % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }) }
+                val refs = if (ms.size == 1) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
+                Block(ms.joinToString(", ") { it.short }, series, refs, u) }
+        }
+        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (l.isNotEmpty()) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
+            if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
+            else { val v = l.mapNotNull { it.v1 }; Text("Durchschnitt ${u.format(v.average())} ${u.label} aus ${v.size} Werten"); Small("Kleinster ${u.format(v.min())}, größter ${u.format(v.max())}") } } }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+/** Beim Gewicht ergeben sich die Linien aus Körpergröße und BMI-Grenzen. */
+private fun refs(s: State, m: Metric, now: LocalDateTime): List<RefLine> {
+    val h = s.entries.firstOrNull { it.type == T.HEIGHT && it.at <= now }?.v1?.div(100); val goal = s.config.targets.firstOrNull { it.metric == m.id }?.let { RefLine(it.goal, "Ziel", 0) }
+    return (if (m.id == T.WEIGHT && h != null) listOf(RefLine(18.5 * h * h, "", 2), RefLine(s.config.person.maxBmi * h * h, "", 2)) else if (m.id == T.WAIST) listOf(RefLine(s.config.person.waistLimit, "", 2)) else if (m.id == T.HDL && !s.config.person.male) listOf(RefLine(46.0, "", 1)) else m.refs) + listOfNotNull(goal)
+}
+
+@Composable
+private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Text(title, fontWeight = FontWeight.SemiBold)
+    if (series.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { series.filter { it.points.isNotEmpty() }.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(12.dp)) { drawCircle(it.color); }; Small(it.name + if (it.hollow) " (gestrichelt)" else "", modifier = Modifier.padding(start = 6.dp)) } } }
+    LineChart(series, refs, unit, Sel.trend) }
+
+@Composable
+fun ComparePage(s: State) {
+    val nav = LocalNav.current; val t = LocalDate.now(); val ctx = LocalContext.current
+    var a0 by remember { mutableStateOf(t.minusDays(29)) }; var a1 by remember { mutableStateOf(t) }; var b0 by remember { mutableStateOf(t.minusDays(59)) }; var b1 by remember { mutableStateOf(t.minusDays(30)) }; var two by remember { mutableStateOf(true) }
+    val r = remember(s.entries, a0, a1, b0, b1, two) { if (a0 > a1 || two && b0 > b1) null else Summary.compare(Summary(s.entries, a0, a1), if (two) Summary(s.entries, b0, b1) else null) { s.config.unit(it) } }
+    fun set(d: Long) { a1 = t; a0 = t.minusDays(d - 1); b1 = a0.minusDays(1); b0 = b1.minusDays(d - 1) }
+    Page("Zeiträume vergleichen", nav::back, actions = { IconButton({ r?.let { l -> Backup.share(ctx, "vergleich-$t.csv", "text/csv", ("\uFEFFBereich;Wert;${a0.format(dDate)}–${a1.format(dDate)};" + (if (two) "${b0.format(dDate)}–${b1.format(dDate)}" else "") + ";Unterschied\r\n" + l.joinToString("") { (n, rows) -> rows.joinToString("") { "$n;${it.label};${it.a};${it.b};${it.diff}\r\n" } }).toByteArray()) } }) { Icon(Icons.Default.Share, "Als CSV teilen") } }) {
+        Chips(listOf("7" to "7 Tage", "30" to "30 Tage", "91" to "3 Monate", "182" to "6 Monate", "365" to "1 Jahr"), emptySet()) { set(it.toLong()) }
+        Text("Hauptzeitraum", style = MaterialTheme.typography.labelLarge); Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", a0, { a0 = it }, Modifier.weight(1f)); DateField("Bis", a1, { a1 = it }, Modifier.weight(1f)) }
+        Toggle("Mit zweitem Zeitraum vergleichen", two) { two = it }
+        if (two) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", b0, { b0 = it }, Modifier.weight(1f)); DateField("Bis", b1, { b1 = it }, Modifier.weight(1f)) }
+        if (r == null) Text("Das Anfangsdatum liegt nach dem Enddatum.", color = MaterialTheme.colorScheme.error) else if (r.isEmpty()) Text("In diesen Zeiträumen gibt es keine Werte.")
+        r?.forEach { (n, rows) -> Panel(n) { if (two) Row { Spacer(Modifier.weight(1.6f)); listOf("Haupt", "Vergleich", "Unterschied").forEach { Small(it, modifier = Modifier.weight(1f)) } }
+            rows.forEach { x -> Row { Text(x.label, Modifier.weight(1.6f), style = MaterialTheme.typography.bodyMedium); Text(x.a, Modifier.weight(1f), fontWeight = FontWeight.SemiBold); if (two) { Text(x.b, Modifier.weight(1f)); Text(x.diff, Modifier.weight(1f)) } } } } }
+    }
+}

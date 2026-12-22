@@ -1,0 +1,87 @@
+package io.github.mr3sepz.gesundheit.ui
+
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.mr3sepz.gesundheit.core.*
+import io.github.mr3sepz.gesundheit.data.*
+import java.time.*
+import kotlinx.coroutines.*
+
+@Composable
+fun DataPage(s: State) {
+    val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); var msg by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var restore by remember { mutableStateOf<Backup.Content?>(null) }
+    fun work(f: suspend () -> String?) { busy = true; scope.launch { msg = try { withContext(Dispatchers.IO) { f() } } catch (x: Exception) { "Das hat nicht geklappt: ${x.message ?: "unbekannter Fehler"}" }; busy = false } }
+    val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) work { Backup.write(ctx, u, Backup.create(s)); Store.configNow { it.copy(lastBackup = LocalDate.now().toString(), backupError = null) }; "Sicherung mit ${s.entries.size} Einträgen gespeichert und geprüft." } }
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> if (u != null) work { Backup.write(ctx, u, Exporter.csv(s.entries) { s.config.unit(it) }.toByteArray()); "Tabelle mit ${s.entries.size} Zeilen gespeichert." } }
+    val openZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) work { restore = Backup.parse(Backup.read(ctx, u)); null } }
+    val openOld = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) work { val r = Backup.importLegacy(ctx, Backup.read(ctx, u)); "${r.added} Einträge und ${r.plans} Medikamentenpläne übernommen." + (if (r.duplicates > 0) " ${r.duplicates} waren schon vorhanden." else "") + (if (r.skipped > 0) " ${r.skipped} waren nicht lesbar und wurden ausgelassen." else "") + if (r.person) " Basisdaten zur Person sind ebenfalls da." else "" } }
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u -> if (u != null) work { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION); Store.configNow { it.copy(backupFolder = u.toString()) }; Backup.auto(ctx, true); Store.state.value.config.backupError ?: if (s.entries.isEmpty()) "Ordner gemerkt. Gesichert wird, sobald es Einträge gibt." else "Erste Sicherung liegt im gewählten Ordner." } }
+    Page("Daten", nav::back) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Panel("Sicherung") {
+            Text("Enthält alle Einträge, Medikamentenpläne und Einstellungen sowie eine lesbare Tabelle."); Small(s.config.lastBackup?.let { "Letzte Sicherung: ${LocalDate.parse(it).format(dDate)}" } ?: "Noch keine Sicherung", if (s.config.lastBackup == null) levelColor(1) else MaterialTheme.colorScheme.onSurfaceVariant)
+            Btn("Sicherung speichern", { saveZip.launch(Backup.fileName()) }, Modifier.fillMaxWidth(), primary = true, enabled = !busy, icon = Icons.Default.Save)
+            Btn("Sicherung teilen", { work { Backup.share(ctx, Backup.fileName(), "application/zip", Backup.create(s)); null } }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Default.Share)
+            Btn("Sicherung wiederherstellen", { openZip.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Default.Restore); Small("Die Datei ist nicht verschlüsselt. Bewahr sie so auf, wie du auch einen Arztbrief aufbewahrst.") }
+        Panel("Automatische Sicherung") {
+            Text(s.config.backupFolder?.let { "Ordner: " + Uri.decode(it).substringAfterLast(':').ifEmpty { "Hauptverzeichnis" } } ?: "Aus"); s.config.backupError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (s.config.backupFolder != null) Choice("Häufigkeit", listOf(1 to "Täglich", 7 to "Wöchentlich", 30 to "Monatlich"), s.config.backupEvery, { d -> Store.config { it.copy(backupEvery = d) } })
+            Btn(if (s.config.backupFolder == null) "Ordner wählen" else "Anderen Ordner wählen", { folder.launch(null) }, enabled = !busy); if (s.config.backupFolder != null) TextButton({ Store.config { it.copy(backupFolder = null, backupError = null) } }) { Text("Ausschalten") }; Small("Die letzten 10 automatischen Sicherungen bleiben erhalten.") }
+        Panel("Export als Tabelle") { Text("Alle Einträge als CSV für Excel, LibreOffice oder die Arztpraxis. Eine Auswahl exportierst du im Tagebuch über den Filter und das Teilen-Symbol."); Btn("CSV speichern", { saveCsv.launch("gesundheit-${LocalDate.now()}.csv") }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Default.TableChart) }
+        Panel("Import von Geräten") { Text("Liest Tabellen (CSV, TSV, XLSX), z. B. aus Huawei Health. Tages-, Nacht- und 24-Stunden-Durchschnitt berechnet die App dabei selbst."); Btn("Tabelle importieren", { nav.go(Screen.Import) }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Default.FileOpen) }
+        Panel("Alte App übernehmen") { Text("Wähle eine Sicherung aus „Health Assistant“ (.exp oder .zip). Vorhandene Einträge bleiben erhalten."); Btn("Sicherung der alten App wählen", { openOld.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy) }
+    }
+    msg?.let { AlertDialog({ msg = null }, { TextButton({ msg = null }) { Text("OK") } }, text = { Text(it) }) }
+    restore?.let { r -> Confirm("Sicherung wiederherstellen?", "Die Sicherung vom ${r.created.replace('T', ' ')} enthält ${r.entries.size} Einträge. Sie ersetzt alle ${s.entries.size} Einträge, die jetzt in der App sind.", "Ersetzen", { restore = null }) { restore = null
+        work { Store.replaceAll(r.entries, r.plans, r.config.copy(backupFolder = s.config.backupFolder, backupEvery = s.config.backupEvery, lastBackup = s.config.lastBackup, backupError = null, welcomed = true)); "${r.entries.size} Einträge wiederhergestellt." } } }
+}
+
+@Composable
+fun ImportPage(s: State) {
+    val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
+    var bytes by remember { mutableStateOf<ByteArray?>(null) }; var file by remember { mutableStateOf("") }; var table by remember { mutableStateOf<Table?>(null) }; var p by remember { mutableStateOf(ImportProfile("", "")) }; var known by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var done by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf(false) }; var remember_ by remember { mutableStateOf(true) }
+    fun load(b: ByteArray, d: Char? = null) { try { val t = TableReader.read(b, d); val hit = s.config.profiles.firstOrNull { Importer.matches(it, t) }; table = t; known = hit != null; p = (hit ?: Importer.suggest(t, file.substringBeforeLast('.').take(40).ifEmpty { "Neues Profil" })).copy(delimiter = d?.toString() ?: hit?.delimiter ?: ""); edit = p.maps.isEmpty(); err = null } catch (x: Exception) { table = null; err = x.message ?: "Die Datei lässt sich nicht lesen." } }
+    val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) { busy = true; scope.launch { try { val b = withContext(Dispatchers.IO) { Backup.read(ctx, u) }; file = ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Tabelle"; bytes = b; load(b) } catch (x: Exception) { err = x.message }; busy = false } } }
+    val profileFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch { try { val n = withContext(Dispatchers.IO) { ImportProfile.fromJson(Json.obj(String(Backup.read(ctx, u)))) }; Store.config { c -> c.copy(profiles = c.profiles.filter { it.name != n.name } + n) }; done = "Profil „${n.name}“ hinzugefügt." } catch (x: Exception) { err = "Das ist kein Importprofil." } } }
+    val t = table; val res = remember(t, p, s.entries) { if (t == null || p.maps.isEmpty()) null else runCatching { Importer.run(t, p, s.entries) } }; val r = res?.getOrNull()
+    val calc = remember(r, s.config.rules) { r?.let { x -> Pressure.averages(x.entries, s.config.rules) } ?: emptyList() }
+    Page("Tabelle importieren", nav::back, bottom = if (r != null) { { Btn(if (r.entries.isEmpty()) "Nichts zu importieren" else "${r.entries.size} Werte importieren", { busy = true; scope.launch { try { if (remember_) Store.configNow { c -> c.copy(profiles = c.profiles.filter { it.name != p.name } + p) }; Store.importAll(r.entries)
+        val n = calc.groupingBy { it.type }.eachCount(); done = "${r.entries.size} Werte importiert." + (if (calc.isNotEmpty()) " Berechnet: ${n[T.PRESS_DAY] ?: 0} Tages-, ${n[T.PRESS_NIGHT] ?: 0} Nacht- und ${n[T.PRESS_24H] ?: 0} 24-Stunden-Durchschnitte." else "") + if (r.duplicates > 0) " ${r.duplicates} waren schon vorhanden." else ""; table = null } catch (x: Exception) { err = "Import fehlgeschlagen: ${x.message}" }; busy = false } }, primary = true, enabled = r.entries.isNotEmpty() && !busy) } } else null) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Btn(if (t == null) "Datei wählen" else "Andere Datei wählen", { done = null; open.launch(arrayOf("*/*")) }, primary = t == null, icon = Icons.Default.FileOpen); err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
+        if (t == null) { Text("Die App erkennt Spalten wie Datum, Systolisch oder Vitamin D selbst. Passt etwas nicht, ordnest du es von Hand zu. Das Ergebnis merkt sie sich als Profil für die nächste Datei.")
+            if (s.config.profiles.isNotEmpty()) Panel("Gespeicherte Profile") { s.config.profiles.forEach { x -> Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(x.name); Small(x.maps.joinToString(", ") { Importer.targetName(it.target) }) }; IconButton({ Backup.share(ctx, "importprofil-${x.name.replace(Regex("[^A-Za-z0-9äöüÄÖÜß]+"), "-")}.json", "application/json", Json.write(x.toJson()).toByteArray()) }) { Icon(Icons.Default.Share, "Profil teilen") }; IconButton({ Store.config { c -> c.copy(profiles = c.profiles - x) } }) { Icon(Icons.Default.Delete, "Profil löschen") } } } }
+            TextButton({ profileFile.launch(arrayOf("*/*")) }) { Text("Profil aus Datei laden") }; return@Page }
+        Text("$file · ${t.rows.size} Zeilen", fontWeight = FontWeight.SemiBold)
+        Panel(if (known) "Bekanntes Format: ${p.name}" else "Zuordnung") {
+            if (!edit) { Text("Datum: ${p.dateColumn}" + (p.timeColumn?.let { " und $it" } ?: "")); p.maps.forEach { Small("${it.column} → ${Importer.targetName(it.target)}" + (Catalog.get(Importer.split(it.target).first)?.takeIf { m -> m.units.size > 1 }?.let { m -> " (${m.unit(it.unit).label})" } ?: "")) }; Btn("Zuordnung anpassen", { edit = true }) }
+            else { val cols = t.headers.map { it to it }
+                Choice("Trennzeichen", listOf("" to "Automatisch", ";" to "Semikolon", "," to "Komma", "\t" to "Tabulator", "|" to "Senkrechter Strich"), p.delimiter, { d -> bytes?.let { load(it, d.firstOrNull()); edit = true } })
+                Choice("Datumsspalte", cols, p.dateColumn, { p = p.copy(dateColumn = it) }); Choice("Eigene Zeitspalte", listOf<Pair<String?, String>>(null to "Steht beim Datum") + cols, p.timeColumn, { p = p.copy(timeColumn = it) }); Choice("Schreibweise des Datums", DateGuess.orders, p.order, { p = p.copy(order = it) })
+                val targets = listOf("" to "Nicht importieren") + Importer.targets().map { it to Importer.targetName(it) }
+                t.headers.filter { it != p.dateColumn && it != p.timeColumn }.forEach { h -> val m = p.maps.firstOrNull { it.column == h }; val i = t.headers.indexOf(h)
+                    HorizontalDivider(); Text(h, fontWeight = FontWeight.SemiBold); Small("Beispiel: " + t.rows.mapNotNull { it.getOrNull(i)?.ifEmpty { null } }.distinct().take(3).joinToString(" | ") { it.take(30) })
+                    fun set(x: ColMap?) { p = p.copy(maps = p.maps.filter { it.column != h && (x == null || it.target != x.target) } + listOfNotNull(x)) }
+                    Choice("Bedeutung", targets, m?.target ?: "", { set(if (it.isEmpty()) null else ColMap(h, it)) }); val mt = m?.let { Catalog.get(Importer.split(it.target).first) }
+                    if (mt != null && mt.units.size > 1) Choice("Einheit in der Datei", mt.units.mapIndexed { k, u -> k to u.label }, m.unit, { set(m.copy(unit = it)) }) }
+                Btn("Fertig", { edit = false }) } }
+        Toggle("Zuordnung als Profil merken", remember_) { remember_ = it }; if (remember_) Field("Name des Profils", p.name, { p = p.copy(name = it) })
+        res?.exceptionOrNull()?.let { Text(it.message ?: "Fehler", color = MaterialTheme.colorScheme.error) }
+        if (r != null) Panel("Vorschau") { Text("${r.entries.size} neue Werte" + (if (r.duplicates > 0) ", ${r.duplicates} schon vorhanden" else "") + if (r.errors.isNotEmpty()) ", ${r.errors.size} Probleme" else ""); r.entries.take(5).forEach { Small("${it.at.format(Exporter.dt)}: ${Catalog.get(it.type)?.short} ${Exporter.valueText(it, s.config.unit(it.type))}") }; if (r.entries.size > 5) Small("… und ${r.entries.size - 5} weitere")
+            if (calc.isNotEmpty()) { HorizontalDivider(); Text("Daraus berechnet", fontWeight = FontWeight.SemiBold); calc.takeLast(6).forEach { Small("${it.at.format(dDate)}: ${Catalog.get(it.type)?.short} ${Exporter.valueText(it, 0, false)} aus ${it.attrs["n"]} Messungen") }; Small("Tag ${s.config.rules.dayStart}–${s.config.rules.nightStart} Uhr, änderbar in den Einstellungen.") }
+            if (r.errors.isNotEmpty()) { HorizontalDivider(); r.errors.take(8).forEach { Small(it, MaterialTheme.colorScheme.error) }; if (r.errors.size > 8) Small("… und ${r.errors.size - 8} weitere") } }
+    }
+}

@@ -1,0 +1,136 @@
+package io.github.mr3sepz.gesundheit.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import io.github.mr3sepz.gesundheit.core.*
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.concurrent.Executors
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+private class Db(c: Context) : SQLiteOpenHelper(c, "gesundheit.db", null, 1) {
+    override fun onCreate(d: SQLiteDatabase) {
+        d.execSQL("CREATE TABLE entry (id INTEGER PRIMARY KEY AUTOINCREMENT, type TEXT NOT NULL, at TEXT NOT NULL, v1 REAL, v2 REAL, v3 REAL, note TEXT NOT NULL DEFAULT '', attrs TEXT NOT NULL DEFAULT '{}', source TEXT NOT NULL DEFAULT '')")
+        d.execSQL("CREATE INDEX entry_at ON entry(at)")
+        d.execSQL("CREATE TABLE plan (id INTEGER PRIMARY KEY AUTOINCREMENT, json TEXT NOT NULL)")
+        d.execSQL("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT NOT NULL)")
+    }
+    override fun onUpgrade(d: SQLiteDatabase, o: Int, n: Int) {}
+}
+
+/** entries ist immer absteigend nach Zeit sortiert. */
+data class State(val entries: List<Entry> = emptyList(), val plans: List<MedPlan> = emptyList(), val config: Config = Config(), val loaded: Boolean = false, val error: String? = null)
+
+/** Einzige Stelle, die Daten liest und schreibt. Alle Änderungen laufen nacheinander auf einem Hintergrund-Thread. */
+object Store {
+    private lateinit var app: Context
+    private lateinit var db: Db
+    private val io = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    val scope = CoroutineScope(SupervisorJob() + io)
+    private val flow = MutableStateFlow(State())
+    val state: StateFlow<State> = flow
+    private val order = compareByDescending<Entry> { it.at }.thenByDescending { it.id }
+
+    fun init(c: Context) { app = c.applicationContext; db = Db(app); scope.launch { load() } }
+    suspend fun ready(): State { withContext(io) { if (!flow.value.loaded) load() }; return flow.value }
+
+    private fun load() {
+        try {
+            val d = db.writableDatabase; val e = ArrayList<Entry>()
+            d.rawQuery("SELECT id,type,at,v1,v2,v3,note,attrs,source FROM entry", null).use { c ->
+                fun dbl(i: Int) = if (c.isNull(i)) null else c.getDouble(i)
+                while (c.moveToNext()) e += Entry(c.getLong(0), c.getString(1), LocalDateTime.parse(c.getString(2)), dbl(3), dbl(4), dbl(5), c.getString(6), attrs(c.getString(7)), c.getString(8)) }
+            val p = ArrayList<MedPlan>()
+            d.rawQuery("SELECT id,json FROM plan", null).use { c -> while (c.moveToNext()) p += MedPlan.fromJson(Json.obj(c.getString(1))).copy(id = c.getLong(0)) }
+            val cfg = d.rawQuery("SELECT v FROM kv WHERE k='config'", null).use { c -> if (c.moveToFirst()) Config.fromJson(Json.obj(c.getString(0))) else Config() }
+            Catalog.custom = cfg.customs
+            flow.value = State(e.sortedWith(order), p, cfg, true)
+            fillSchedule()
+        } catch (x: Exception) { flow.value = State(loaded = true, error = "Die Daten konnten nicht gelesen werden: ${x.message}") }
+    }
+    private fun attrs(s: String): Map<String, String> = if (s == "{}") emptyMap() else Json.obj(s).mapValues { it.value.toString() }
+
+    private fun values(e: Entry) = ContentValues().apply { put("type", e.type); put("at", e.at.toString()); put("v1", e.v1); put("v2", e.v2); put("v3", e.v3); put("note", e.note); put("attrs", Json.write(e.attrs)); put("source", e.source) }
+
+    /** Schreibt in einer Transaktion und veröffentlicht danach den neuen Stand. */
+    private fun write(save: List<Entry>, delete: Set<Long>, recalc: Boolean = true): List<Entry> {
+        val cur = flow.value; val byId = cur.entries.associateBy { it.id }; val r = cur.config.rules
+        val touched = (save + save.mapNotNull { byId[it.id] } + delete.mapNotNull { byId[it] }).filter { it.type in T.PRESSURES }
+        val days = touched.mapTo(HashSet()) { if (it.type == T.PRESS) r.bucket(it.at) else Pressure.avgDay(it) }
+        val d = db.writableDatabase; val saved = ArrayList<Entry>(); var next: List<Entry> = cur.entries
+        d.beginTransaction()
+        try {
+            delete.forEach { d.delete("entry", "id=?", arrayOf(it.toString())) }
+            save.forEach { e -> if (e.id == 0L) saved += e.copy(id = d.insertOrThrow("entry", null, values(e))) else { d.update("entry", values(e), "id=?", arrayOf(e.id.toString())); saved += e } }
+            val gone = delete + saved.map { it.id }
+            next = next.filter { it.id !in gone } + saved
+            if (recalc && days.isNotEmpty()) next = recompute(d, next, r, days)
+            d.setTransactionSuccessful()
+        } finally { d.endTransaction() }
+        flow.value = flow.value.copy(entries = next.sortedWith(order))
+        return saved
+    }
+    private fun recompute(d: SQLiteDatabase, all: List<Entry>, r: BpRules, days: Set<LocalDate>?): List<Entry> {
+        val (old, keep) = all.partition { it.calculated && it.type in T.PRESSURES && (days == null || Pressure.avgDay(it) in days) }
+        old.forEach { d.delete("entry", "id=?", arrayOf(it.id.toString())) }
+        return keep + Pressure.averages(keep, r, days).map { it.copy(id = d.insertOrThrow("entry", null, values(it))) }
+    }
+
+    fun save(vararg e: Entry, delete: Set<Long> = emptySet()) = launch { write(e.toList(), delete); Reminders.schedule(app) }
+    fun delete(ids: Set<Long>) = launch { write(emptyList(), ids); Reminders.schedule(app) }
+    suspend fun importAll(l: List<Entry>) = withContext(io) { write(l, emptySet()) }
+
+    private fun launch(f: suspend () -> Unit) = scope.launch { try { f() } catch (x: Exception) { flow.value = flow.value.copy(error = "Speichern fehlgeschlagen: ${x.message}") } }
+    fun clearError() { flow.value = flow.value.copy(error = null) }
+
+    private fun putConfig(c: Config) {
+        db.writableDatabase.insertWithOnConflict("kv", null, ContentValues().apply { put("k", "config"); put("v", Json.write(c.toJson())) }, SQLiteDatabase.CONFLICT_REPLACE)
+        Catalog.custom = c.customs; flow.value = flow.value.copy(config = c)
+    }
+    fun config(f: (Config) -> Config) = launch { configNow(f) }
+    suspend fun configNow(f: (Config) -> Config) = withContext(io) {
+        val old = flow.value.config; val c = f(old); putConfig(c)
+        if (c.rules != old.rules) recalcAll()
+        if (c.remind != old.remind || c.recheckMin != old.recheckMin || c.repeatMin != old.repeatMin || c.daysBack != old.daysBack) { fillSchedule(); Reminders.schedule(app) }
+    }
+    private fun recalcAll() {
+        val d = db.writableDatabase; var next: List<Entry> = emptyList(); d.beginTransaction()
+        try { next = recompute(d, flow.value.entries, flow.value.config.rules, null); d.setTransactionSuccessful() } finally { d.endTransaction() }
+        flow.value = flow.value.copy(entries = next.sortedWith(order))
+    }
+
+    // Medikamente
+    fun savePlan(p: MedPlan) = launch {
+        val v = ContentValues().apply { put("json", Json.write(p.toJson())) }; val d = db.writableDatabase
+        val id = if (p.id == 0L) d.insertOrThrow("plan", null, v) else { d.update("plan", v, "id=?", arrayOf(p.id.toString())); p.id }
+        flow.value = flow.value.copy(plans = flow.value.plans.filter { it.id != id } + p.copy(id = id)); replan(id)
+    }
+    fun deletePlan(id: Long) = launch { db.writableDatabase.delete("plan", "id=?", arrayOf(id.toString())); flow.value = flow.value.copy(plans = flow.value.plans.filter { it.id != id }); replan(id) }
+    private fun replan(id: Long) { write(emptyList(), flow.value.entries.filter { it.pending && it.attrs["plan"] == id.toString() }.mapTo(HashSet()) { it.id }); fillSchedule(); Reminders.schedule(app) }
+    fun fillSchedule() { val s = flow.value; val m = Med.missing(s.plans, s.entries, LocalDateTime.now(), s.config.daysBack); if (m.isNotEmpty()) write(m, emptySet()) }
+    fun refreshSchedule() = launch { if (flow.value.loaded) fillSchedule() }
+    suspend fun daily() = withContext(io) { fillSchedule() }
+    suspend fun setStatus(id: Long, status: String) = withContext(io) { flow.value.entries.firstOrNull { it.id == id && it.pending }?.let { write(listOf(it.copy(attrs = it.attrs + ("status" to status))), emptySet()) } }
+
+    /** Ersetzt alles durch den Inhalt einer Sicherung. Bei einem Fehler bleibt der alte Stand erhalten. */
+    suspend fun replaceAll(entries: List<Entry>, plans: List<MedPlan>, c: Config) = withContext(io) {
+        val d = db.writableDatabase; d.beginTransaction()
+        try {
+            d.delete("entry", null, null); d.delete("plan", null, null); d.delete("kv", null, null)
+            entries.forEach { e -> d.insertOrThrow("entry", null, values(e)) }
+            plans.forEach { p -> d.insertOrThrow("plan", null, ContentValues().apply { put("id", p.id); put("json", Json.write(p.toJson())) }) }
+            d.insertOrThrow("kv", null, ContentValues().apply { put("k", "config"); put("v", Json.write(c.toJson())) })
+            d.setTransactionSuccessful()
+        } finally { d.endTransaction() }
+        load(); Reminders.schedule(app)
+    }
+    suspend fun addPlans(l: List<MedPlan>): Map<Long, Long> = withContext(io) {
+        val map = HashMap<Long, Long>(); val d = db.writableDatabase; val added = ArrayList<MedPlan>()
+        l.forEach { p -> val id = d.insertOrThrow("plan", null, ContentValues().apply { put("json", Json.write(p.toJson())) }); map[p.id] = id; added += p.copy(id = id) }
+        flow.value = flow.value.copy(plans = flow.value.plans + added); map
+    }
+}

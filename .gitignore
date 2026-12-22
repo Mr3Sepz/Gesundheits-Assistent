@@ -1,0 +1,15 @@
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+# Gesundheitsdaten gehören nie ins Repository
+*.csv
+*.tsv
+*.xls
+*.xlsx
+*.exp
+*.db
+*.db-*
+*.zip
+gesundheit-backup*

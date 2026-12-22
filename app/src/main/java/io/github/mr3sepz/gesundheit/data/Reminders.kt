@@ -41,8 +41,11 @@ object Reminders {
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val open = s.entries.filter { it.pending && it.at <= now && it.at > now.minusDays(1) }
         open.filter { it.at > last }.forEach { post(c, it, DUE, "Zeit für dein Medikament") }
-        if (s.config.recheckMin > 0) open.filter { it.at.plusMinutes(s.config.recheckMin.toLong()) <= now && it.at <= last }.forEach { post(c, it, LATE, "Noch nicht bestätigt") }
+        if (s.config.recheckMin > 0) open.filter { it.at <= last && askAgain(it.at, last, now, s.config) }.forEach { post(c, it, LATE, "Noch nicht bestätigt") }
     }
+    /** Liegt einer der Nachfragezeitpunkte zwischen dem letzten Lauf und jetzt? */
+    private fun askAgain(at: LocalDateTime, last: LocalDateTime, now: LocalDateTime, c: Config): Boolean {
+        var t = at.plusMinutes(c.recheckMin.toLong()); if (c.repeatMin > 0) while (t <= last && t <= now) t = t.plusMinutes(c.repeatMin.toLong()); return t > last && t <= now }
     private fun post(c: Context, e: Entry, ch: String, title: String) {
         fun act(st: String, n: Int) = PendingIntent.getBroadcast(c, (e.id * 4 + n).toInt(), Intent(c, AlarmReceiver::class.java).setAction(st).putExtra("id", e.id), flags())
         val text = "${e.attrs["name"]} ${e.v1?.takeIf { it > 0 }?.let { fmtShort(it) + " " + e.attrs["unit"] } ?: ""} × ${fmtShort(e.v2 ?: 1.0)} (${e.at.toLocalTime()})"

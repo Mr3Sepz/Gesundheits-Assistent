@@ -31,37 +31,40 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val layer = rememberGraphicsLayer(); val bg = MaterialTheme.colorScheme.background
     val chartable = Catalog.all.filter { it.kind in setOf(Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
     val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || it.cat == Cat.PRESSURE) }
-    val chosen = Sel.types[Sel.cat]?.filter { t -> metrics.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else metrics.take(4).map { it.id }.toSet())
+    val chosen = Sel.types[Sel.cat]?.filter { t -> metrics.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else metrics.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
     val data = remember(s.entries, chosen, from, to) { s.entries.filter { it.type in chosen && it.at.toLocalDate() in from..to } }
     val shown = metrics.filter { it.id in chosen }
-    val head: @Composable ColumnScope.() -> Unit = {
-        Chips(cats.map { it.name to it.title }, setOf(Sel.cat.name)) { Sel.cat = Cat.valueOf(it) }
-        if (metrics.size > 1) { HorizontalDivider(); Chips(metrics.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, chosen) { t -> val n = if (t in chosen) chosen - t else chosen + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
-        Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
-        if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
+    val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
+    val head: @Composable ColumnScope.() -> Unit = {
+        Chips(cats.map { it.name to it.title }, setOf(Sel.cat.name)) { Sel.cat = Cat.valueOf(it) }
+        if (metrics.size > 1) { HorizontalDivider(); Chips(metrics.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, chosen) { t -> val n = if (t in chosen) chosen - t else chosen + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
+        Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
+        if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
+    }
     if (Sel.table) Column(Modifier.fillMaxSize()) {
-        Column(Modifier.weight(1f, false).heightIn(max = 300.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = head)
+        Box(Modifier.padding(horizontal = 16.dp)) { view() }
+        Column(Modifier.heightIn(max = 270.dp).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = head)
         if (data.isEmpty()) Text("Für diesen Zeitraum gibt es keine Werte.", Modifier.padding(16.dp)) else {
             // Laborwerte und Durchschnitte eines Zeitpunkts stehen in einer Zeile, jede Art hat ihre Spalte.
             val rows = remember(data) { data.groupBy { if (it.type in T.PRESSURES && it.type != T.PRESS) it.at.toLocalDate().atStartOfDay() else it.at }.toSortedMap(compareByDescending { it }).toList() }
             val pulse = shown.any { it.kind == Kind.PRESSURE }
-            val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
+            val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short.removePrefix("Blutdruck ") + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
             DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
                 listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) } } + if (pulse) listOf(l.firstNotNullOfOrNull { it.v3 }?.let { fmt(it) } ?: "") else emptyList() },
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
         val x = LocalExtra.current
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
             else if (Sel.cat == Cat.PRESSURE) {
-                val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) m.short + " " else ""
+                val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) (if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck ")) + " " else ""
                     listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
                 val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value, it.label, x.series[it.series]) } else emptyList()
                 Block("Blutdruck", series, refs, "mmHg"); val p = data.filter { it.type == T.PRESS || T.PRESS !in chosen }.mapNotNull { e -> e.v3?.let { e.at to it } }

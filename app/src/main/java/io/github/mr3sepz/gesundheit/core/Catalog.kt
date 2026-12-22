@@ -12,11 +12,11 @@ object Catalog {
         Metric(T.PRESS, "Blutdruck (Einzelmessung)", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(140.0, 90.0),
             "Ein gemessener Wert zu einem bestimmten Zeitpunkt", "Blutdruck"),
         Metric(T.PRESS_DAY, "Blutdruck – Tagesdurchschnitt", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(135.0, 85.0),
-            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "RR Tag"),
+            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Ø Tag"),
         Metric(T.PRESS_NIGHT, "Blutdruck – Nachtdurchschnitt", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(120.0, 70.0),
-            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "RR Nacht"),
+            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Ø Nacht"),
         Metric(T.PRESS_24H, "Blutdruck – 24-Stunden-Durchschnitt", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(130.0, 80.0),
-            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "RR 24 h"),
+            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Ø 24 h"),
 
         Metric(T.WEIGHT, "Gewicht", Cat.BODY, listOf(MUnit("kg", 1.0, 1), MUnit("lb", 2.2046226, 1)), 1.0, 500.0),
         Metric(T.WAIST, "Taillenumfang", Cat.BODY, len, 20.0, 300.0, short = "Taille"),
@@ -26,8 +26,8 @@ object Catalog {
         Metric(T.FAT, "Körperfett", Cat.BODY, pct, 0.0, 100.0),
         Metric(T.WATER, "Körperwasser", Cat.BODY, pct, 0.0, 100.0),
 
-        Metric(T.GLUC, "Nüchternblutzucker", Cat.SUGAR, sugar, 5.0, 1500.0, refs = listOf(RefLine(100.0, "100", 1), RefLine(126.0, "126", 2)), short = "BZ nüchtern"),
-        Metric(T.GLUC2H, "Blutzucker nach 2 Stunden", Cat.SUGAR, sugar, 5.0, 1500.0, refs = listOf(RefLine(140.0, "140", 1), RefLine(200.0, "200", 2)), short = "BZ 2 h"),
+        Metric(T.GLUC, "Nüchternblutzucker", Cat.SUGAR, sugar, 5.0, 1500.0, refs = listOf(RefLine(100.0, "100", 1), RefLine(126.0, "126", 2)), short = "Blutzucker nüchtern"),
+        Metric(T.GLUC2H, "Blutzucker nach 2 Stunden", Cat.SUGAR, sugar, 5.0, 1500.0, refs = listOf(RefLine(140.0, "140", 1), RefLine(200.0, "200", 2)), short = "Blutzucker 2 h"),
 
         Metric(T.TC, "Gesamtcholesterin", Cat.LIPID, chol, 10.0, 2000.0, refs = listOf(RefLine(200.0, "200", 1)), hint = "Englisch: total cholesterol (TC)", short = "Gesamtchol."),
         Metric(T.LDL, "LDL-Cholesterin", Cat.LIPID, chol, 1.0, 1500.0, refs = listOf(RefLine(116.0, "116", 1)), hint = "Low-Density-Lipoprotein; der Zielwert hängt vom persönlichen Risiko ab", short = "LDL"),

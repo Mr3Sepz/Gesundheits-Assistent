@@ -95,7 +95,7 @@ private fun Main(s: AppState, nav: Nav) {
             Box(Modifier.weight(1f)) {
                 when (nav.tab) { 0 -> HomeTab(s, snap, visible.count { it.level > 0 }); 1 -> DiaryTab(s, now); 2 -> AnalyseTab(s, now); else -> MessagesTab(s, msgs, now) }
                 if (nav.tab == 0 || nav.tab == 1) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                    if (LocalLook.current == Look.MATERIAL) ExtendedFloatingActionButton(onClick = { nav.go(Screen.New) }, icon = { Icon(Icons.Default.Add, null) }, text = { Text("Neuer Eintrag") }) else Btn("Neuer Eintrag", { nav.go(Screen.New) }, primary = true, icon = Icons.Default.Add) }
+                    if (LocalLook.current == Look.MATERIAL) ExtendedFloatingActionButton(onClick = { nav.go(Screen.New) }, icon = { Icon(Icons.Default.Add, "Neuer Eintrag") }, text = { Text("Neuer Eintrag") }) else Btn("Neuer Eintrag", { nav.go(Screen.New) }, primary = true, icon = Icons.Default.Add) }
             }
             if (LocalLook.current == Look.CLASSIC) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background).bevel().navigationBarsPadding().padding(4.dp)) {
                 tabs.forEachIndexed { i, t -> Column(Modifier.weight(1f).height(56.dp).background(Color(0xFFC0C0C0)).bevel(nav.tab == i).clickable { nav.tab = i }.semantics { selected = nav.tab == i; role = Role.Tab }, Arrangement.Center, Alignment.CenterHorizontally) { Icon(t.icon, null, Modifier.size(20.dp)); Text(t.title, style = MaterialTheme.typography.labelMedium, maxLines = 1) } } }

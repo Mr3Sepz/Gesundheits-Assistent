@@ -1,0 +1,11 @@
+-- start2
+-- impf
+['Vorschlag: Auffrischung gegen Tetanus und Diphtherie nach 10 Jahren (22.12.2036)']
+['Impfungen', 'Nächste Termine', 'Tetanus, Diphtherie', '22.12.2036', 'Schutz nach Krankheit', 'Tetanus (Wundstarrkrampf)', '1 Impfung am 22.12.2026 · nächste 22.12.2036', 'Diphtherie', '1 Impfung am 22.12.2026 · nächste 22.12.2036', 'Pertussis (Keuchhusten)', '1 Impfung am 22.12.2026', 'Vergleich mit STIKO-Empfehlungen', 'Dafür braucht die App dein Geburtsdatum.', 'Geburtsdatum angeben', 'Alle Impfungen', 'Tetanus, Diphtherie, Pertussis', '22.12.2026', 'Testvac · Charge AB123', 'Diese Übersicht ersetzt nicht den Impfausweis. Als Nachweis gilt nur die ärztliche Dokumentation.', 'Impfung eintragen']
+['Tetanus und Diphtherie', 'Einmal im Erwachsenenalter, zusammen mit der nächsten Tetanus-Diphtherie-Impfung', 'Kein passender Eintrag. Vollständige Grundimmunisierung und mindestens eine Auffrischung im Leben', 'Kein passender Eintrag. Einmal MMR, wenn du als Kind keine oder nur eine Impfung hattest oder es unklar ist', 'Stand: Juli 2026, allgemeine Empfehlungen für gesunde Erwachsene in Deutschland. Bei Vorerkrankungen, Schwangerschaft, bestimmten Berufen und Reisen gelten weitere. Ein fehlender Eintrag heißt nicht, dass die Impfung fehlt. Entscheide gemeinsam mit deiner Praxis.', 'Tetanus, Diphtherie, Pertussis']
+Produkt []
+['Tetanus, Diphtherie, Pertussis – Testvac']
+-- termin
+Benachrichtigung ['Impfung steht an', 'Erinnerung', 'Need time to focus?', 'Serial console enabled', 'Configure AT Translated Set 2 keyboard'] ['Tetanus, Diphtherie – vorgemerkt für den 22.12.2036', 'Use Focus mode to pause distracting apps. Tap to set up.', 'Performance is impacted. To disable, check bootloader.', 'Tap to select language and layout']
+['Tetanus, Diphtherie', 'vorgemerkt']
+FERTIG

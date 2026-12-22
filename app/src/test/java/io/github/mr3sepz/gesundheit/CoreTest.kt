@@ -126,4 +126,19 @@ class CoreTest {
         val g = Goal(T.WEIGHT, 70.0, LocalDate.of(2030, 1, 1), LocalDate.of(2030, 1, 21)).progress(listOf(Entry(type = T.WEIGHT, at = LocalDateTime.of(2030, 1, 1, 8, 0), v1 = 80.0), Entry(type = T.WEIGHT, at = now, v1 = 75.0)), now, Person())!!
         assertEquals(0.5, g.done, 1e-9); assertEquals(11L, g.daysLeft)
     }
+
+    /** Regression zu 1.0.0: Zoomen bis zum vollen Ausschnitt stürzte durch Rundung ab. */
+    @Test fun zoomNeverLeavesRange() {
+        val r = java.util.Random(1)
+        repeat(3000) {
+            val lo = 1.9e9 + r.nextInt(30000000); val full = Viewport(lo - 10800, lo + r.nextInt(31536000) + 10800); var v = full
+            repeat(30) { v = v.change(full, if (r.nextInt(20) == 0) 0.0 else 0.5 + r.nextDouble() * 1.5, r.nextDouble() * 1.4 - 0.2, r.nextDouble() - 0.5); assertTrue("$v in $full", v.from >= full.from && v.to <= full.to && v.span >= 3599.9) }
+        }
+        val f = Viewport(0.0, 100000.0); assertEquals(Viewport(25000.0, 75000.0), f.change(f, 2.0, 0.5, 0.0)); assertEquals(f, f.change(f, Double.NaN, Double.NaN, Double.NaN)); assertEquals(0.0, Viewport(25000.0, 75000.0).change(f, 1.0, 0.5, 9.0).from, 0.0)
+    }
+
+    @Test fun clipLine() {
+        val p = listOf(0.0 to 0.0, 10.0 to 10.0, 20.0 to 0.0)
+        assertEquals(listOf(5.0 to 5.0, 10.0 to 10.0, 15.0 to 5.0), Viewport(5.0, 15.0).clip(p)); assertEquals(listOf(2.0 to 2.0, 4.0 to 4.0), Viewport(2.0, 4.0).clip(p)); assertEquals(p, Viewport(-5.0, 25.0).clip(p)); assertTrue(Viewport(30.0, 40.0).clip(p).isEmpty())
+    }
 }

@@ -33,7 +33,8 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
     val lo = data.minOf { it.points.first().first.sec() }; val hi = data.maxOf { it.points.last().first.sec() }; val pad = max((hi - lo) * 0.03, 3600.0 * 3)
-    var x0 by remember(lo, hi) { mutableDoubleStateOf(lo - pad) }; var x1 by remember(lo, hi) { mutableDoubleStateOf(hi + pad) }
+    val full = Viewport(lo - pad, hi + pad)
+    var view by remember(lo, hi) { mutableStateOf(full) }; val x0 = view.from; val x1 = view.to
     var pick by remember(series) { mutableStateOf<Triple<Series, LocalDateTime, Double>?>(null) }
     val tm = rememberTextMeasurer(); val c = MaterialTheme.colorScheme; val st = MaterialTheme.typography.labelSmall.copy(color = c.onSurfaceVariant)
     val vis = data.flatMap { s -> s.points.filter { it.first.sec() in x0..x1 }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
@@ -46,16 +47,15 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         Text(pick?.let { "${it.first.name}: ${fmtShort(it.third)} $unit am ${it.second.format(Exporter.dt)}" } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(fmtShort(y1), st).size.width.coerceAtLeast(tm.measure(fmtShort(y0 + step), st).size.width).toFloat() + 14f
         Canvas(Modifier.fillMaxWidth().height(260.dp).semantics { contentDescription = desc }
-            .pointerInput(lo, hi) { detectTapGestures(onDoubleTap = { x0 = lo - pad; x1 = hi + pad }) { o ->
+            .pointerInput(lo, hi) { detectTapGestures(onDoubleTap = { view = full }) { o ->
                 val w = size.width - left; val h = size.height - 28.dp.toPx()
                 val (cd, a0, a1) = cur
-                pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t -> t to hypot((left + (t.second.sec() - x0) / (x1 - x0) * w - o.x), (h - (t.third - a0) / (a1 - a0) * h - o.y)) }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first } }
+                pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t -> t to hypot((left + (t.second.sec() - view.from) / view.span * w - o.x), (h - (t.third - a0) / (a1 - a0) * h - o.y)) }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first } }
             .pointerInput(lo, hi) { awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false); var moved = 0f; var lock = false
                 do { val ev = awaitPointerEvent(); val w = size.width - left; val z = ev.calculateZoom(); val p = ev.calculatePan(); moved += p.x
                     if (!lock && (ev.changes.size > 1 || abs(moved) > viewConfiguration.touchSlop)) lock = true
-                    if (lock) { val mid = x0 + (ev.calculateCentroid().x.takeIf { it.isFinite() }?.minus(left) ?: (w / 2)) / w * (x1 - x0); val span = ((x1 - x0) / z).coerceIn(3600.0, (hi - lo + 2 * pad))
-                        var a = mid - (mid - x0) * span / (x1 - x0) - p.x / w * span; a = a.coerceIn(lo - pad, hi + pad - span); x0 = a; x1 = a + span; ev.changes.forEach { if (it.positionChanged()) it.consume() } }
+                    if (lock) { val mid = ev.calculateCentroid(); view = view.change(full, z.toDouble(), if (mid.isSpecified) ((mid.x - left) / w).toDouble() else 0.5, (p.x / w).toDouble()); ev.changes.forEach { if (it.positionChanged()) it.consume() } }
                 } while (ev.changes.any { it.pressed }) } }) {
             val h = size.height - 28.dp.toPx(); val w = size.width - left
             fun px(t: LocalDateTime) = (left + (t.sec() - x0) / (x1 - x0) * w).toFloat()
@@ -67,10 +67,11 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 near.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(size.width - t.size.width - 6, py(r.value) - t.size.height)) }
                 data.forEach { s ->
-                    val many = s.points.size > 150; val path = Path(); s.points.forEachIndexed { i, p -> if (i == 0) path.moveTo(px(p.first), py(p.second)) else path.lineTo(px(p.first), py(p.second)) }
-                    drawPath(path, s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
-                    if (s.points.count { it.first.sec() in x0..x1 } < 120) s.points.forEach { p -> val o = Offset(px(p.first), py(p.second)); drawCircle(s.color, 4.dp.toPx(), o); if (s.hollow) drawCircle(c.surface, 2.dp.toPx(), o) }
-                    if (trend && s.points.size > 3) { val t = Path(); smooth(s.points).forEachIndexed { i, p -> if (i == 0) t.moveTo(px(p.first), py(p.second)) else t.lineTo(px(p.first), py(p.second)) }; drawPath(t, s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round)) }
+                    fun line(p: List<Pair<LocalDateTime, Double>>) = Path().apply { view.clip(p.map { it.first.sec() to it.second }).forEachIndexed { i, (x, v) -> val o = Offset((left + (x - x0) / (x1 - x0) * w).toFloat(), py(v)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
+                    val shown = s.points.filter { it.first.sec() in x0..x1 }; val many = shown.size > 150
+                    drawPath(line(s.points), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
+                    if (shown.size < 120) shown.forEach { p -> val o = Offset(px(p.first), py(p.second)); drawCircle(s.color, 4.dp.toPx(), o); if (s.hollow) drawCircle(c.surface, 2.dp.toPx(), o) }
+                    if (trend && s.points.size > 3) drawPath(line(smooth(s.points)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
                 }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }

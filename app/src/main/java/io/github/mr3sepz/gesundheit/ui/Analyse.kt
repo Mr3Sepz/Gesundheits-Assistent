@@ -55,8 +55,8 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             val rows = remember(data) { data.groupBy { if (it.type in T.PRESSURES && it.type != T.PRESS) it.at.toLocalDate().atStartOfDay() else it.at }.toSortedMap(compareByDescending { it }).toList() }
             val pulse = shown.any { it.kind == Kind.PRESSURE }
             val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short.removePrefix("Blutdruck ") + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
-            DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
-                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) } } + if (pulse) listOf(l.firstNotNullOfOrNull { it.v3 }?.let { fmt(it) } ?: "") else emptyList() },
+            DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(if (shown.size > 1) 150.dp else 64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
+                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }

@@ -1,0 +1,46 @@
+name: Pruefung
+on: { push: { branches: [pruefung] } }
+permissions: { contents: write }
+jobs:
+  gesten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { stand: [alt, neu] } }
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - if: matrix.stand == 'alt'
+        run: git checkout 97e2d47c0207ca67d6f22d652b63cb0cfbf22152 -- app/src/main/java/io/github/mr3sepz/gesundheit/ui/Chart.kt
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: "8.14.3" }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - run: gradle assembleDebugAndroidTest assembleDebug assembleRelease --console=plain -q 2>&1 | tee b.log; exit ${PIPESTATUS[0]}
+        shell: bash
+      - uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash pruefung/lauf.sh ${{ matrix.stand }}
+      - if: always()
+        shell: bash
+        run: |
+          python3 - <<'P'
+          import glob,re,xml.etree.ElementTree as E
+          for f in glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml',recursive=True):
+              for t in E.parse(f).iter('testcase'):
+                  x=t.find('failure'); print('::notice::${{ matrix.stand }} '+t.get('name')+' '+('FEHLER '+(x.text or '')[:260].replace('\n',' ') if x is not None else 'ok'))
+          P
+          cat b.log t.log 2>/dev/null | grep -E "^e: |went wrong|FAILED|crashed" -A3 | head -20 | tr '\n' '~' | sed 's/^/::notice::${{ matrix.stand }} LOG /' || true
+      - if: matrix.stand == 'neu'
+        run: |
+          mkdir /tmp/b; pip install -q pillow; python3 pruefung/klein.py; cp -r bilder /tmp/b/ || true; cp app/build/outputs/apk/release/app-release.apk /tmp/b/; git checkout -q --orphan apkzweig; git rm -rfq . ; rm -rf ./*; cp -r /tmp/b apk
+          git config user.name ci; git config user.email ci@localhost; git add -f apk; git commit -qm APK; git push -qf origin apkzweig:pruefung-bilder

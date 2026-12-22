@@ -18,10 +18,17 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with: { gradle-version: "8.14.3" }
       - name: Tests und APK
-        run: gradle testReleaseUnitTest assembleRelease --console=plain 2>&1 | tee build.log; exit ${PIPESTATUS[0]}
+        shell: bash
+        run: |
+          gradle testReleaseUnitTest assembleRelease --console=plain 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
       - name: Fehler melden
         if: failure()
-        run: grep -E "^e: |FAILED|error:|What went wrong|AssertionError" -A3 build.log | head -60 | while IFS= read -r l; do echo "::error::$l"; done
+        shell: bash
+        run: |
+          grep -E "^e: |FAILED|error:|went wrong|AssertionError" -A2 build.log | sed 's#file:///home/runner/work/[^ ]*/gesundheit/##' > err.txt || true
+          split -l 8 err.txt part.
+          for f in $(ls part.* | head -10); do echo "::error::$(tr '\n' '~' < $f)"; done
       - uses: actions/upload-artifact@v7
         with: { name: Gesundheits-Assistent-APK, path: app/build/outputs/apk/release/*.apk, if-no-files-found: error }
       - name: Veröffentlichung

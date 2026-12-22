@@ -23,9 +23,9 @@ class Summary(all: List<Entry>, val from: LocalDate, val to: LocalDate) {
                 if (x != null && y != null) String.format(java.util.Locale.GERMANY, "%+.0f/%+.0f", x.sys - y.sys, x.dia - y.dia) else "")
             val out = ArrayList<Pair<String, List<Row>>>()
             fun sec(t: String, r: List<Row?>) { r.filterNotNull().takeIf { it.isNotEmpty() }?.let { out += t to it } }
-            sec("Blutdruck (mmHg)", listOf(bpRow("Alle Einzelmessungen", a.bp(), b?.bp()), bpRow("Tagesdurchschnitte", a.bp(T.PRESS_DAY), b?.bp(T.PRESS_DAY)), bpRow("Nachtdurchschnitte", a.bp(T.PRESS_NIGHT), b?.bp(T.PRESS_NIGHT)),
-                bpRow("24-h-Durchschnitte", a.bp(T.PRESS_24H), b?.bp(T.PRESS_24H)), bpRow("Linker Arm", a.bp(arm = "L"), b?.bp(arm = "L")), bpRow("Rechter Arm", a.bp(arm = "R"), b?.bp(arm = "R")),
-                num("Höchster systolischer Wert", a.stat(T.PRESS)?.max, b?.stat(T.PRESS)?.max, 0), num("Niedrigster systolischer Wert", a.stat(T.PRESS)?.min, b?.stat(T.PRESS)?.min, 0), num("Anzahl Messungen", a.stat(T.PRESS)?.n?.toDouble(), b?.stat(T.PRESS)?.n?.toDouble(), 0)))
+            sec("Blutdruck (mmHg)", listOf(bpRow("Ø aller Messungen", a.bp(), b?.bp()), bpRow("Ø Tag", a.bp(T.PRESS_DAY), b?.bp(T.PRESS_DAY)), bpRow("Ø Nacht", a.bp(T.PRESS_NIGHT), b?.bp(T.PRESS_NIGHT)),
+                bpRow("Ø 24 Stunden", a.bp(T.PRESS_24H), b?.bp(T.PRESS_24H)), bpRow("Linker Arm", a.bp(arm = "L"), b?.bp(arm = "L")), bpRow("Rechter Arm", a.bp(arm = "R"), b?.bp(arm = "R")),
+                num("Höchster syst. Wert", a.stat(T.PRESS)?.max, b?.stat(T.PRESS)?.max, 0), num("Niedrigster syst. Wert", a.stat(T.PRESS)?.min, b?.stat(T.PRESS)?.min, 0), num("Anzahl Messungen", a.stat(T.PRESS)?.n?.toDouble(), b?.stat(T.PRESS)?.n?.toDouble(), 0)))
             sec("Puls (pro Minute)", listOf(num("Durchschnitt", a.bp()?.pulse, b?.bp()?.pulse, 0), num("Linker Arm", a.bp(arm = "L")?.pulse, b?.bp(arm = "L")?.pulse, 0), num("Rechter Arm", a.bp(arm = "R")?.pulse, b?.bp(arm = "R")?.pulse, 0)))
             Catalog.get(T.WEIGHT)!!.unit(unitOf(T.WEIGHT)).let { u -> val x = a.stat(T.WEIGHT); val y = b?.stat(T.WEIGHT); fun c(v: Double?) = v?.let { u.fromBase(it) }
                 sec("Gewicht (${u.label})", listOf(num("Anfang", c(x?.first), c(y?.first), 1), num("Ende", c(x?.last), c(y?.last), 1), num("Kleinster Wert", c(x?.min), c(y?.min), 1), num("Größter Wert", c(x?.max), c(y?.max), 1))) }

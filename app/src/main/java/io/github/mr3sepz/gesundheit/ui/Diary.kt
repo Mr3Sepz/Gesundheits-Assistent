@@ -39,7 +39,7 @@ fun DiaryTab(s: AppState, now: LocalDateTime) {
         }
         if (list.isEmpty()) Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(if (f.active) "Kein Eintrag passt zum Filter." else "Dein Tagebuch ist noch leer."); if (f.active) Btn("Filter zurücksetzen", { nav.filter = DiaryFilter(table = f.table) }) else Btn("Werte aus einer Datei importieren", { nav.go(Screen.Import) }) }
         else if (f.table) DataTable(listOf("Datum", "Art", "Wert", "Einheit", "Details", "Notiz"), listOf(120.dp, 170.dp, 100.dp, 80.dp, 220.dp, 200.dp), list.size, { i -> val e = list[i]; val m = Catalog.get(e.type); val u = s.config.unit(e.type)
-            listOf(e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + Exporter.attrText(e), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
+            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + Exporter.attrText(e), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             val groups = list.groupBy { it.at.toLocalDate() }
             groups.forEach { (d, l) ->

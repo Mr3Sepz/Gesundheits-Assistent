@@ -67,8 +67,9 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) (if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck ")) + " " else ""
                     listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
                 val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value, it.label, x.series[it.series]) } else emptyList()
-                Block("Blutdruck", series, refs, "mmHg"); val p = data.filter { it.type == T.PRESS || T.PRESS !in chosen }.mapNotNull { e -> e.v3?.let { e.at to it } }
-                if (p.isNotEmpty()) Block("Puls", listOf(Series("Puls", x.series[3], p)), emptyList(), "pro Minute")
+                Block("Blutdruck", series, refs, "mmHg")
+                val p = shown.mapIndexed { i, m -> Series(if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck "), x.series[(i * 2 + 3) % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v3?.let { e.at to it } }) }
+                if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute")
             } else shown.groupBy { it.unit(s.config.unit(it.id)).label }.forEach { (u, ms) ->
                 val series = ms.mapIndexed { i, m -> val un = m.unit(s.config.unit(m.id)); Series(m.short, x.series[i % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }) }
                 val refs = if (ms.size == 1) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()

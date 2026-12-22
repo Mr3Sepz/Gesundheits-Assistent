@@ -11,7 +11,7 @@ object Exporter {
     fun attrText(e: Entry): String {
         val a = e.attrs; val o = ArrayList<String>()
         a["arm"]?.let { k -> Catalog.arms.firstOrNull { it.first == k }?.let { o += "Arm: ${it.second}" } }
-        a["cond"]?.let { k -> if (k != "RECOMMENDED") Catalog.conditions.firstOrNull { it.first == k }?.let { o += it.second } }
+        a["cond"]?.let { k -> if (k != "RECOMMENDED" && k != "AUTO") Catalog.conditions.firstOrNull { it.first == k }?.let { o += it.second } }
         a["rhythm"]?.let { k -> if (k != "0") Catalog.rhythms.firstOrNull { it.first == k }?.let { o += it.second } }
         a["act"]?.let { o += "Vorher: $it" }; a["flag"]?.let { o += "Gerätehinweis: $it" }
         if (e.calculated) o += "berechnet aus ${a["n"]} Messungen" + if (a["full"] == "0") " (unvollständiges Profil)" else ""

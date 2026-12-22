@@ -95,7 +95,7 @@ object Store {
     suspend fun configNow(f: (Config) -> Config) = withContext(io) {
         val old = flow.value.config; val c = f(old); putConfig(c)
         if (c.rules != old.rules) recalcAll()
-        if (c.remind != old.remind || c.recheckMin != old.recheckMin || c.repeatMin != old.repeatMin || c.daysBack != old.daysBack) { fillSchedule(); Reminders.schedule(app) }
+        if (c.remind != old.remind || c.remindVac != old.remindVac || c.recheckMin != old.recheckMin || c.repeatMin != old.repeatMin || c.daysBack != old.daysBack) { fillSchedule(); Reminders.schedule(app) }
     }
     private fun recalcAll() {
         val d = db.writableDatabase; var next: List<Entry> = emptyList(); d.beginTransaction()

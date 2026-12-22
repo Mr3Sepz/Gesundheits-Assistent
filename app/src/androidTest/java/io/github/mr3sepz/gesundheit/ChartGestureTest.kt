@@ -32,5 +32,8 @@ class ChartGestureTest {
     }
     @Test fun halfHourly() = play(400, 30, false)
     @Test fun oneYearWithTrend() = play(60, 8761, true)
+    // Bei diesen Zeiträumen liegt die Obergrenze durch Rundung unter der Untergrenze; Version 1.0.0 stürzte hier ab.
+    @Test fun roundingThreePoints() = play(3, 8761, false)
+    @Test fun roundingThirteenPoints() = play(13, 8761, true)
     @Test fun singleValue() = play(1, 1, false)
 }

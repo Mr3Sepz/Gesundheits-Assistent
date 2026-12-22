@@ -11,6 +11,7 @@ Die App besitzt **keine Internetberechtigung** und schließt ihre Daten von Clou
 - **Vitamine:** 25-OH-Vitamin D, B12 und weitere
 - **Weitere Werte:** Blutzucker, Gewicht, Taille, Größe, Temperatur, Körperfett, Körperwasser, Bewegung, Rauchen, Stuhlgang, Wasserlassen, Notizen und eigene Felder
 - **Medikamente:** Einnahmepläne mit Erinnerungen
+- **Impfungen:** Angaben wie im Impfausweis, nächste Termine mit Erinnerung, Vergleich mit den STIKO-Empfehlungen für Erwachsene
 - **Auswertung:** zoombare Diagramme, Tabellen, Vergleich zweier Zeiträume, BMI, FINDRISC, Herz-Kreislauf-Einordnung, Ziele, Meldungen
 - **Import:** CSV, TSV und XLSX mit anpassbaren, speicherbaren Profilen
 - **Sicherung:** von Hand oder automatisch in einen Ordner, CSV-Export, Übernahme von Sicherungen der App „Health Assistant“

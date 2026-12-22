@@ -33,6 +33,8 @@ fun HomeTab(s: AppState, x: Snapshot, warnings: Int) {
         val due = s.entries.filter { it.pending && it.at <= x.now.plusHours(12) }.sortedBy { it.at }
         if (due.isNotEmpty()) Panel("Medikamente") { due.take(6).forEach { e -> MedDue(e, x.now) } }
 
+        val vac = remember(s.entries) { Vaccines.next(s.entries).firstOrNull() }
+        if (vac != null && vac.date <= x.now.toLocalDate().plusDays(90)) Panel("Impfung", onClick = { nav.go(Screen.Vaccines) }) { Fact(vac.label, vac.date.format(dDate), if (vac.date < x.now.toLocalDate()) "überfällig" else "vorgemerkt", if (vac.date < x.now.toLocalDate()) 1 else null) }
         Panel("Blutdruck") {
             val last = x.last(T.PRESS)
             Fact("Letzte Messung", last?.let { Exporter.valueText(it, 0, false) }, last?.let { it.at.format(Exporter.dt) + (it.v3?.takeIf { p -> p > 0 }?.let { p -> " · Puls ${fmt(p)}" } ?: "") })

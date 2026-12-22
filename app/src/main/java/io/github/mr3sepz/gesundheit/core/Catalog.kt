@@ -59,6 +59,7 @@ object Catalog {
         Metric(T.URINE, "Wasserlassen", Cat.LIFE, listOf(MUnit("")), kind = Kind.URINE),
         Metric(T.NOTE, "Notiz", Cat.LIFE, listOf(MUnit("")), kind = Kind.NOTE),
         Metric(T.MED, "Medikament", Cat.MED, listOf(MUnit("")), kind = Kind.MEDICATION),
+        Metric(T.VACCINE, "Impfung", Cat.VACCINE, listOf(MUnit("")), kind = Kind.VACCINE),
     )
 
     /** Vitamine, die im Formular sofort sichtbar sind; der Rest liegt unter „Weitere“. */

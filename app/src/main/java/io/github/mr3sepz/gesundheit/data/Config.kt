@@ -12,7 +12,7 @@ data class Config(
     val units: Map<String, Int> = emptyMap(), val person: Person = Person(), val rules: BpRules = BpRules(),
     val targets: List<Goal> = emptyList(), val profiles: List<ImportProfile> = emptyList(), val customs: List<Metric> = emptyList(),
     val hiddenMsgs: Map<String, String> = emptyMap(), val doneMsgs: Set<String> = emptySet(),
-    val stool: Boolean = false, val remind: Boolean = true, val recheckMin: Int = 30, val repeatMin: Int = 60, val daysBack: Int = 1,
+    val stool: Boolean = false, val remind: Boolean = true, val remindVac: Boolean = true, val recheckMin: Int = 30, val repeatMin: Int = 60, val daysBack: Int = 1,
     val backupFolder: String? = null, val backupEvery: Int = 7, val lastBackup: String? = null, val backupError: String? = null, val welcomed: Boolean = false,
 ) {
     fun unit(id: String) = units[id] ?: 0
@@ -24,7 +24,7 @@ data class Config(
             "famDiabClose" to famDiabClose, "famDiabFar" to famDiabFar, "vegetables" to vegetables, "activeWork" to activeWork) },
         "rules" to mapOf("day" to rules.dayStart.toString(), "night" to rules.nightStart.toString(), "skipFlagged" to rules.skipFlagged, "weighted" to rules.weighted24h),
         "targets" to targets.map { it.toJson() }, "profiles" to profiles.map { it.toJson() }, "customs" to customs.map { Catalog.customToJson(it) },
-        "hidden" to hiddenMsgs, "done" to doneMsgs.toList(), "stool" to stool, "remind" to remind, "recheck" to recheckMin, "repeat" to repeatMin, "daysBack" to daysBack,
+        "hidden" to hiddenMsgs, "done" to doneMsgs.toList(), "stool" to stool, "remind" to remind, "remindVac" to remindVac, "recheck" to recheckMin, "repeat" to repeatMin, "daysBack" to daysBack,
         "backupFolder" to backupFolder, "backupEvery" to backupEvery, "lastBackup" to lastBackup, "backupError" to backupError, "welcomed" to welcomed)
 
     companion object {
@@ -45,7 +45,7 @@ data class Config(
                 rules = BpRules((r["day"] as? String)?.let { LocalTime.parse(it) } ?: d.rules.dayStart, (r["night"] as? String)?.let { LocalTime.parse(it) } ?: d.rules.nightStart, b("skipFlagged", false, r), b("weighted", false, r)),
                 targets = list("targets").map { Goal.fromJson(it) }, profiles = list("profiles").map { ImportProfile.fromJson(it) }, customs = list("customs").map { Catalog.customFromJson(it) },
                 hiddenMsgs = map("hidden").mapValues { it.value as String }, doneMsgs = (j["done"] as? List<String>).orEmpty().toSet(),
-                stool = b("stool", false), remind = b("remind", true), recheckMin = i("recheck", 30), repeatMin = i("repeat", 60), daysBack = i("daysBack", 1),
+                stool = b("stool", false), remind = b("remind", true), remindVac = b("remindVac", true), recheckMin = i("recheck", 30), repeatMin = i("repeat", 60), daysBack = i("daysBack", 1),
                 backupFolder = j["backupFolder"] as? String, backupEvery = i("backupEvery", 7), lastBackup = j["lastBackup"] as? String, backupError = j["backupError"] as? String, welcomed = b("welcomed", false))
         }
     }

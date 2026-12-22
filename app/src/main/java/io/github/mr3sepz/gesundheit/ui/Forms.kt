@@ -22,6 +22,7 @@ fun NewEntry(s: AppState) {
         Panel("Blutdruck") { metric(T.PRESS, Icons.Default.Favorite); metric(T.PRESS_DAY, Icons.Default.LightMode); metric(T.PRESS_NIGHT, Icons.Default.DarkMode); metric(T.PRESS_24H, Icons.Default.Schedule) }
         Panel("Laborwerte") { row("Blutfette (Lipide)", "LDL, HDL, Triglyceride, Gesamtcholesterin, Lp(a), ApoB", Icons.Default.WaterDrop, Screen.Panel(Cat.LIPID)); row("Vitamine", "Vitamin D, B12 und weitere", Icons.Default.Science, Screen.Panel(Cat.VITAMIN)); metric(T.GLUC, Icons.Default.Bloodtype); metric(T.GLUC2H, Icons.Default.Bloodtype) }
         Panel("Medikamente") { row("Medikament genommen", "Einzelne Einnahme eintragen", Icons.Default.Medication, Screen.Edit(T.MED)); row("Medikamentenplan", "Regelmäßige Einnahme mit Erinnerung", Icons.Default.Alarm, Screen.Plans) }
+        Panel("Impfungen") { row("Impfung eintragen", "Impfstoff, Charge und nächster Termin", Icons.Default.Vaccines, Screen.Shot()); row("Impfübersicht", "Schutz, Termine und STIKO-Empfehlungen", Icons.Default.VerifiedUser, Screen.Vaccines) }
         Panel("Körper") { metric(T.WEIGHT, Icons.Default.MonitorWeight); metric(T.WAIST, Icons.Default.Straighten); metric(T.HEIGHT, Icons.Default.Height); metric(T.TEMP, Icons.Default.Thermostat); metric(T.FAT, Icons.Default.Percent); metric(T.WATER, Icons.Default.Percent) }
         Panel("Alltag") { metric(T.PHYSACT, Icons.Default.DirectionsRun2); metric(T.SMOK, Icons.Default.SmokingRooms); if (s.config.stool) { metric(T.STOOL, Icons.Default.Wc); metric(T.URINE, Icons.Default.Wc) }; metric(T.NOTE, Icons.Default.EditNote) }
         Panel("Eigene Felder") { Catalog.custom.forEach { metric(it.id, Icons.Default.Tune) }; NavRow("Eigenes Feld anlegen", "Beliebiger Wert mit eigener Einheit", Icons.Default.Add) { nav.back(); nav.go(Screen.Customs) } }
@@ -75,6 +76,7 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
             Kind.STOOL -> { Choice("Beschaffenheit", Catalog.stool.mapIndexed { i, t -> i to t }, i1, { i1 = it }); Choice("Menge", Catalog.amount.mapIndexed { i, t -> i to t }, i2, { i2 = it }) }
             Kind.URINE -> Choice("Befund", Catalog.urine.mapIndexed { i, t -> i to t }, i1, { i1 = it })
             Kind.NOTE -> Choice("Wichtigkeit", Catalog.importance.mapIndexed { i, t -> i to t }, i1, { i1 = it })
+            Kind.VACCINE -> {}
             Kind.MEDICATION -> { MedName(s, attrs["name"] ?: "", tried) { n, p -> attrs["name"] = n; p?.let { dose = if (it.first > 0) fmtShort(it.first) else ""; attrs["unit"] = it.second } }
                 DoseRow(dose, { dose = it }, attrs["unit"] ?: "mg", { attrs["unit"] = it }); Field("Anzahl", amount, { amount = it }, error = if (Med.fraction(amount) == null) "Zahl oder Bruch, z. B. 1/2" else null, hint = "Auch Brüche wie 1/2 oder 1 1/2")
                 Choice("Status", listOf(Med.TAKEN to "Genommen", Med.SKIPPED to "Ausgelassen") + if (e?.pending == true) listOf(Med.SCHEDULED to "Noch offen") else emptyList(), attrs["status"] ?: Med.TAKEN, { attrs["status"] = it }) }

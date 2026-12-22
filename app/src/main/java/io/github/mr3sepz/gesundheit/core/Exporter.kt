@@ -4,7 +4,8 @@ import java.time.format.DateTimeFormatter
 
 object Exporter {
     val dt: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-    private fun q(s: String): String { // Tabellenprogramme sollen Text nie als Formel ausführen.
+    val d: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM.yyyy")
+    fun q(s: String): String { // Tabellenprogramme sollen Text nie als Formel ausführen.
         val t = if (s.isNotEmpty() && s[0] in "=+-@\t") "'$s" else s
         return if (t.any { it in ";\"\n\r" }) "\"" + t.replace("\"", "\"\"") + "\"" else t }
 
@@ -14,6 +15,7 @@ object Exporter {
         a["cond"]?.let { k -> if (k != "RECOMMENDED" && k != "AUTO") Catalog.conditions.firstOrNull { it.first == k }?.let { o += it.second } }
         a["rhythm"]?.let { k -> if (k != "0") Catalog.rhythms.firstOrNull { it.first == k }?.let { o += it.second } }
         a["act"]?.let { o += "Vorher: $it" }; a["flag"]?.let { o += "Gerätehinweis: $it" }
+        if (e.type == T.VACCINE) { a["stage"]?.let { k -> Vaccines.stages.firstOrNull { it.first == k && k.isNotEmpty() }?.let { o += it.second } }; a["batch"]?.let { o += "Charge: $it" }; a["by"]?.let { o += it }; a["react"]?.let { o += "Reaktion: $it" }; Vaccines.due(e)?.let { o += "Nächste Impfung: ${it.format(d)}" } }
         if (e.calculated) o += "berechnet aus ${a["n"]} Messungen" + if (a["full"] == "0") " (unvollständiges Profil)" else ""
         return o.joinToString("; ")
     }
@@ -28,6 +30,7 @@ object Exporter {
             Kind.URINE -> Catalog.urine.getOrElse(e.v1?.toInt() ?: 0) { "" }
             Kind.NOTE -> "Wichtigkeit: " + Catalog.importance.getOrElse(e.v1?.toInt() ?: 1) { "" }
             Kind.MEDICATION -> Med.describe(e)
+            Kind.VACCINE -> Vaccines.names(e) + (e.attrs["product"]?.let { " – $it" } ?: "")
             else -> (e.v1?.let { u.format(it) } ?: "–") + s
         }
     }

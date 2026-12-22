@@ -100,6 +100,7 @@ object Messages {
         s.last(T.STOOL, 14)?.v1?.toInt()?.let { if (it in setOf(2, 4, 5)) add("STOOL", 3, "Blut oder schwarzer Stuhl vermerkt", "Lass das zeitnah ärztlich abklären. Bei Kreislaufproblemen oder starker Blutung 112 rufen.") }
         val late = s.past.count { it.pending && ChronoUnit.HOURS.between(it.at, s.now) in 1..47 }
         if (late > 0) add("MED_LATE", 2, "Offene Medikamente", "$late geplante Einnahme(n) sind noch nicht bestätigt. Nimm vergessene Dosen nicht einfach doppelt; im Zweifel hilft Packungsbeilage oder Apotheke.")
+        o += Vaccines.messages(s.past, s.now.toLocalDate())
         return o.sortedByDescending { it.level }
     }
 }

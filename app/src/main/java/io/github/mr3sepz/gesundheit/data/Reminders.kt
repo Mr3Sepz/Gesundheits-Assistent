@@ -13,11 +13,12 @@ import kotlinx.coroutines.launch
 
 /** Ein einziger Wecker: Er steht immer auf dem nächsten Ereignis (Einnahme, Nachfrage oder Mitternacht). */
 object Reminders {
-    const val DUE = "due"; const val LATE = "late"
+    const val DUE = "due"; const val LATE = "late"; const val VAC = "vaccine"
     private const val PREF = "remind"
 
     fun channels(c: Context) = c.getSystemService(NotificationManager::class.java).createNotificationChannels(listOf(
-        NotificationChannel(DUE, "Medikamente jetzt fällig", NotificationManager.IMPORTANCE_HIGH), NotificationChannel(LATE, "Vergessene Medikamente", NotificationManager.IMPORTANCE_HIGH)))
+        NotificationChannel(DUE, "Medikamente jetzt fällig", NotificationManager.IMPORTANCE_HIGH), NotificationChannel(LATE, "Vergessene Medikamente", NotificationManager.IMPORTANCE_HIGH),
+        NotificationChannel(VAC, "Anstehende Impfungen", NotificationManager.IMPORTANCE_DEFAULT)))
 
     private fun flags() = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 
@@ -27,6 +28,7 @@ object Reminders {
         if (cfg.remind) for (e in s.entries) { if (!e.pending) continue
             if (e.at > now) next = minOf(next, e.at)
             else if (cfg.recheckMin > 0 && e.at > now.minusDays(1)) { var t = e.at.plusMinutes(cfg.recheckMin.toLong()); if (cfg.repeatMin > 0) while (t <= now) t = t.plusMinutes(cfg.repeatMin.toLong()); if (t > now) next = minOf(next, t) } }
+        if (cfg.remindVac) Vaccines.notices(s.entries).forEach { (t, _) -> if (t > now) next = minOf(next, t) }
         val am = c.getSystemService(AlarmManager::class.java); val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = PendingIntent.getBroadcast(c, 1, Intent(c, AlarmReceiver::class.java), flags())
         try { if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi) }
@@ -35,13 +37,21 @@ object Reminders {
 
     /** Meldet alles, was seit dem letzten Lauf fällig geworden oder erneut offen ist. */
     fun notifyDue(c: Context) {
-        val s = Store.state.value; if (!s.config.remind) return
+        val s = Store.state.value
         val now = LocalDateTime.now(); val p = c.getSharedPreferences(PREF, 0); val last = LocalDateTime.parse(p.getString("last", null) ?: now.minusMinutes(2).toString())
         p.edit().putString("last", now.toString()).apply()
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (s.config.remindVac) Vaccines.notices(s.entries).filter { it.first > last && it.first <= now }.distinctBy { it.second }.forEach { (_, n) -> postVaccine(c, n) }
+        if (!s.config.remind) return
         val open = s.entries.filter { it.pending && it.at <= now && it.at > now.minusDays(1) }
         open.filter { it.at > last }.forEach { post(c, it, DUE, "Zeit für dein Medikament") }
         if (s.config.recheckMin > 0) open.filter { it.at <= last && askAgain(it.at, last, now, s.config) }.forEach { post(c, it, LATE, "Noch nicht bestätigt") }
+    }
+    private fun postVaccine(c: Context, v: Vaccines.Next) {
+        val pub = Notification.Builder(c, VAC).setSmallIcon(R.drawable.ic_notify).setContentTitle("Erinnerung").build()
+        val n = Notification.Builder(c, VAC).setSmallIcon(R.drawable.ic_notify).setContentTitle("Impfung steht an").setContentText("${v.label} – vorgemerkt für den ${v.date.format(Exporter.d)}").setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(pub)
+            .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), flags())).build()
+        c.getSystemService(NotificationManager::class.java).notify("vaccine", v.ids.hashCode(), n)
     }
     /** Liegt einer der Nachfragezeitpunkte zwischen dem letzten Lauf und jetzt? */
     private fun askAgain(at: LocalDateTime, last: LocalDateTime, now: LocalDateTime, c: Config): Boolean {

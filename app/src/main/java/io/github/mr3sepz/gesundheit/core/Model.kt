@@ -28,7 +28,7 @@ object T {
     const val TC = "TC"; const val LDL = "LDL"; const val HDL = "HDL"; const val TGC = "TGC"
     const val LPA_NMOL = "LPA_NMOL"; const val LPA_MG = "LPA_MG"; const val APOB = "APOB"
     const val SMOK = "SMOK"; const val PHYSACT = "PHYSACT"
-    const val STOOL = "FECES"; const val URINE = "URINATE"; const val NOTE = "TEXTNOTE"; const val MED = "MEDICINE"
+    const val STOOL = "FECES"; const val URINE = "URINATE"; const val NOTE = "TEXTNOTE"; const val MED = "MEDICINE"; const val VACCINE = "VACCINE"
     const val VIT_D = "VIT_D"; const val VIT_B12 = "VIT_B12"
     val PRESSURES = listOf(PRESS, PRESS_DAY, PRESS_NIGHT, PRESS_24H)
 }
@@ -40,10 +40,10 @@ data class MUnit(val label: String, val factor: Double = 1.0, val decimals: Int 
     fun format(b: Double): String = String.format(Locale.GERMANY, "%.${decimals}f", fromBase(b))
 }
 
-enum class Kind { VALUE, PRESSURE, DURATION, STOOL, URINE, NOTE, MEDICATION }
+enum class Kind { VALUE, PRESSURE, DURATION, STOOL, URINE, NOTE, MEDICATION, VACCINE }
 enum class Cat(val title: String) {
     PRESSURE("Blutdruck"), BODY("Körper"), SUGAR("Blutzucker"), LIPID("Blutfette (Lipide)"), VITAMIN("Vitamine"),
-    LIFE("Alltag"), MED("Medikamente"), CUSTOM("Eigene Felder")
+    LIFE("Alltag"), MED("Medikamente"), VACCINE("Impfungen"), CUSTOM("Eigene Felder")
 }
 
 /** Orientierungslinie im Diagramm, in der Grundeinheit. level: 0 gut, 1 Hinweis, 2 Grenze */

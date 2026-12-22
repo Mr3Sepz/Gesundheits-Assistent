@@ -20,7 +20,7 @@ import java.time.*
 
 data class DiaryFilter(val types: Set<String> = emptySet(), val days: Int = 0, val from: LocalDate? = null, val to: LocalDate? = null, val text: String = "", val future: Boolean = false, val table: Boolean = false) {
     fun apply(l: List<Entry>, now: LocalDateTime): List<Entry> { val (a, b) = range(now.toLocalDate()); return l.filter { e -> (types.isEmpty() || e.type in types) && (future || e.at <= now || e.calculated && e.at.toLocalDate() <= now.toLocalDate()) && (a == null || e.at.toLocalDate() >= a) && (b == null || e.at.toLocalDate() <= b) &&
-        (text.isBlank() || listOf(e.note, e.attrs["name"].orEmpty(), e.source, e.attrs["act"].orEmpty(), e.attrs["flag"].orEmpty()).any { it.contains(text.trim(), true) }) } }
+        (text.isBlank() || listOf(e.note, e.attrs["name"].orEmpty(), e.source, e.attrs["act"].orEmpty(), e.attrs["flag"].orEmpty(), e.attrs["product"].orEmpty(), e.attrs["batch"].orEmpty(), e.attrs["by"].orEmpty(), if (e.type == T.VACCINE) Vaccines.names(e) else "").any { it.contains(text.trim(), true) }) } }
     fun range(today: LocalDate): Pair<LocalDate?, LocalDate?> = if (days == -1) from to to else if (days == 0) null to null else today.minusDays(days - 1L) to null
     val active get() = types.isNotEmpty() || days != 0 || text.isNotBlank() || future
 }
@@ -39,7 +39,7 @@ fun DiaryTab(s: AppState, now: LocalDateTime) {
         }
         if (list.isEmpty()) Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(if (f.active) "Kein Eintrag passt zum Filter." else "Dein Tagebuch ist noch leer."); if (f.active) Btn("Filter zurücksetzen", { nav.filter = DiaryFilter(table = f.table) }) else Btn("Werte aus einer Datei importieren", { nav.go(Screen.Import) }) }
         else if (f.table) DataTable(listOf("Datum", "Art", "Wert", "Einheit", "Details", "Notiz"), listOf(120.dp, 170.dp, 100.dp, 80.dp, 220.dp, 200.dp), list.size, { i -> val e = list[i]; val m = Catalog.get(e.type); val u = s.config.unit(e.type)
-            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + Exporter.attrText(e), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
+            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else if (e.type == T.VACCINE) e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + Exporter.attrText(e), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             val groups = list.groupBy { it.at.toLocalDate() }
             groups.forEach { (d, l) ->
@@ -56,7 +56,7 @@ fun dayName(d: LocalDate, t: LocalDate) = when (d) { t -> "Heute, "; t.minusDays
 private fun EntryRow(e: Entry, c: Config, now: LocalDateTime, i: Int, onClick: () -> Unit, onLong: () -> Unit) {
     val m = Catalog.get(e.type); val x = LocalExtra.current
     Row(Modifier.fillMaxWidth().background(if (i % 2 == 0) x.rowA else x.rowB).combinedClickable(onLongClickLabel = "Löschen", onLongClick = onLong, onClickLabel = "Bearbeiten", onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(if (e.calculated) "Ø" else e.at.format(dTime), Modifier.width(52.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (e.calculated) "Ø" else if (e.type == T.VACCINE) "" else e.at.format(dTime), Modifier.width(52.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Column(Modifier.weight(1f)) {
             Text(if (m?.kind == Kind.PRESSURE || m?.kind == Kind.VALUE || m?.kind == Kind.DURATION) m.short else m?.name ?: e.type)
             val sub = listOfNotNull(Exporter.attrText(e).ifEmpty { null }, e.note.ifEmpty { null }).joinToString(" · ")
@@ -74,7 +74,7 @@ fun FilterDialog(s: AppState, f0: DiaryFilter, onClose: () -> Unit, onApply: (Di
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Choice("Zeitraum", periods, f.days, { f = f.copy(days = it, from = f.from ?: LocalDate.now().minusMonths(1), to = f.to ?: LocalDate.now()) })
             if (f.days == -1) { DateField("Von", f.from ?: LocalDate.now(), { f = f.copy(from = it) }, Modifier.fillMaxWidth()); DateField("Bis", f.to ?: LocalDate.now(), { f = f.copy(to = it) }, Modifier.fillMaxWidth()) }
-            Field("Text in Notiz oder Medikament", f.text, { f = f.copy(text = it) })
+            Field("Text in Notiz, Medikament oder Impfung", f.text, { f = f.copy(text = it) })
             Toggle("Geplante Einträge zeigen", f.future) { f = f.copy(future = it) }
             Text("Arten (leer = alle)", style = MaterialTheme.typography.labelLarge)
             Chips(Catalog.all.filter { it.id in used }.map { it.id to it.short }, f.types) { t -> f = f.copy(types = if (t in f.types) f.types - t else f.types + t) }

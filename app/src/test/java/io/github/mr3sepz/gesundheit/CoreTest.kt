@@ -141,4 +141,30 @@ class CoreTest {
         val p = listOf(0.0 to 0.0, 10.0 to 10.0, 20.0 to 0.0)
         assertEquals(listOf(5.0 to 5.0, 10.0 to 10.0, 15.0 to 5.0), Viewport(5.0, 15.0).clip(p)); assertEquals(listOf(2.0 to 2.0, 4.0 to 4.0), Viewport(2.0, 4.0).clip(p)); assertEquals(p, Viewport(-5.0, 25.0).clip(p)); assertTrue(Viewport(30.0, 40.0).clip(p).isEmpty())
     }
+
+    private fun shot(d: String, ids: String, stage: String = "", due: String? = null) = Entry(type = T.VACCINE, at = LocalDate.parse(d).atTime(12, 0), attrs = buildMap { put("dis", ids); put("stage", stage); due?.let { put("due", it) } })
+
+    @Test fun vaccineSuggestions() {
+        val on = LocalDate.of(2026, 10, 20); val b80 = LocalDate.of(1980, 1, 1); val b70 = LocalDate.of(1970, 1, 1); val b50 = LocalDate.of(1950, 1, 1)
+        assertEquals(LocalDate.of(2036, 10, 20), Vaccines.suggest(listOf("TET", "DIP", "PER"), "A", on, b80)!!.date); assertNull(Vaccines.suggest(listOf("TET", "DIP"), "G", on, b80)); assertNull(Vaccines.suggest(listOf("MEA"), "E", on, b80))
+        assertEquals(2029, Vaccines.suggest(listOf("FSME"), "GL", on, b80)!!.date.year); assertEquals(2031, Vaccines.suggest(listOf("FSME"), "A", on, b80)!!.date.year)
+        assertEquals(2029, Vaccines.suggest(listOf("FSME"), "A", on, b70, "Encepur")!!.date.year); assertEquals(2031, Vaccines.suggest(listOf("FSME"), "A", on, b70, "FSME-Immun")!!.date.year); assertEquals(2029, Vaccines.suggest(listOf("FSME"), "A", on, b50)!!.date.year)
+        assertNull(Vaccines.suggest(listOf("INF"), "E", on, b80)); assertEquals(LocalDate.of(2027, 10, 1), Vaccines.suggest(listOf("INF"), "E", on, b50)!!.date); assertEquals(LocalDate.of(2027, 10, 1), Vaccines.suggest(listOf("INF"), "E", LocalDate.of(2027, 1, 10), b50)!!.date)
+        assertNull(Vaccines.suggest(listOf("COV"), "E", on, LocalDate.of(1955, 1, 1))); assertEquals(2027, Vaccines.suggest(listOf("COV"), "E", on, b50)!!.date.year); assertEquals(LocalDate.of(2026, 12, 20), Vaccines.suggest(listOf("ZOS"), "G", on, b50)!!.date)
+    }
+
+    @Test fun vaccineNextAndMessages() {
+        val a = shot("2020-01-10", "TET,DIP,PER", "A", "2030-01-10"); val n = Vaccines.next(listOf(a)).single()
+        assertEquals(listOf("TET", "DIP"), n.ids); assertEquals(listOf(LocalDateTime.of(2029, 12, 27, 10, 0), LocalDateTime.of(2030, 1, 10, 10, 0)), Vaccines.notices(listOf(a)).map { it.first })
+        assertEquals(1, Vaccines.messages(listOf(a), LocalDate.of(2030, 1, 10)).single().level); assertEquals(2, Vaccines.messages(listOf(a), LocalDate.of(2030, 1, 11)).single().level); assertTrue(Vaccines.messages(listOf(a), LocalDate.of(2029, 12, 1)).isEmpty())
+        assertTrue(Vaccines.next(listOf(a, shot("2029-05-01", "TET,DIP"))).isEmpty()); assertEquals("Diphtherie", Vaccines.next(listOf(a, shot("2029-05-01", "TET"))).single().label)
+        assertEquals(2, Vaccines.protection(listOf(a, shot("2010-01-01", "TET"))).first { it.id == "TET" }.count); assertTrue("Tetanus, Diphtherie, Pertussis" in Vaccines.csv(listOf(a)))
+    }
+
+    @Test fun vaccineChecklist() {
+        val t = LocalDate.of(2026, 12, 22); fun c(b: Int, vararg e: Entry) = Vaccines.checklist(e.toList(), LocalDate.of(b, 1, 1), t).associate { it.title to it.ok }
+        assertTrue(c(2015).isEmpty()); assertEquals(4, c(1990).size); assertEquals(3, c(1968).size); assertFalse(c(1990).values.any { it }); assertEquals(6, c(1960).size); assertEquals(8, c(1950).size)
+        val x = c(1990, shot("2020-01-01", "TET,DIP,PER,POL", "A"), shot("1992-01-01", "MEA")); assertTrue(x["Tetanus und Diphtherie"]!! && x["Pertussis (Keuchhusten)"]!! && x["Poliomyelitis (Kinderlähmung)"]!!); assertFalse(x["Masern"]!!)
+        assertFalse(c(1990, shot("2016-12-01", "TET,DIP"))["Tetanus und Diphtherie"]!!); assertTrue(c(1950, shot("2026-10-01", "INF"))["Influenza (Grippe)"]!!); assertFalse(c(1950, shot("2025-10-01", "INF"))["Influenza (Grippe)"]!!)
+    }
 }

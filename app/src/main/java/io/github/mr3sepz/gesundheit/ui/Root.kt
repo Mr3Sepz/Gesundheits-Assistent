@@ -34,6 +34,8 @@ class Nav { val stack = mutableStateListOf<Screen>(); var tab by mutableIntState
     fun go(s: Screen) { stack.add(s) }; fun back() { stack.removeLastOrNull2() }
     private fun <T> MutableList<T>.removeLastOrNull2() { if (isNotEmpty()) removeAt(size - 1) }
     fun edit(e: Entry) { val c = Catalog.get(e.type)?.cat; go(if ((c == Cat.LIPID || c == Cat.VITAMIN)) Screen.Panel(c, e.at) else Screen.Edit(e.type, e)) } }
+/** Von einer anderen App geteilte Datei, die noch auf den Import wartet. */
+object Shared { var uri by mutableStateOf<android.net.Uri?>(null) }
 val LocalNav = staticCompositionLocalOf { Nav() }
 
 @Composable
@@ -47,6 +49,7 @@ fun Root(s: AppState) {
             if (!s.loaded) { Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }; return@Surface }
             if (!s.config.welcomed && s.error == null) { Welcome(s); return@Surface }
             BackHandler(nav.stack.isNotEmpty() || nav.tab != 0) { if (nav.stack.isNotEmpty()) nav.back() else nav.tab = 0 }
+            LaunchedEffect(Shared.uri) { if (Shared.uri != null && nav.stack.lastOrNull() != Screen.Import) nav.go(Screen.Import) }
             val top = nav.stack.lastOrNull()
             if (top == null) Main(s, nav) else key(nav.stack.size, top) { when (top) {
                 Screen.New -> NewEntry(s); is Screen.Edit -> EntryForm(s, top.type, top.entry); is Screen.Panel -> PanelForm(s, top.cat, top.at)

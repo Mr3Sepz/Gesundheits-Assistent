@@ -29,6 +29,18 @@ jobs:
           grep -E "^e: |FAILED|error:|went wrong|AssertionError" -A2 build.log | sed 's#file:///home/runner/work/[^ ]*/gesundheit/##' > err.txt || true
           split -l 8 err.txt part.
           for f in $(ls part.* | head -10); do echo "::error::$(tr '\n' '~' < $f)"; done
+      - name: Signatur und Offline-Berechtigungen prüfen
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk" > signed.txt
+          keytool -exportcert -keystore app/dev.keystore -alias androiddebugkey -storepass android > release.der
+          grep -Fi "certificate SHA-256 digest: $(sha256sum release.der | cut -d' ' -f1)" signed.txt
+          "$tools/aapt" dump permissions "$apk" > permissions.txt
+          if grep -F 'android.permission.INTERNET' permissions.txt; then exit 1; fi
+          sha256sum "$apk"
       - uses: actions/upload-artifact@v7
         with: { name: Gesundheits-Assistent-APK, path: app/build/outputs/apk/release/*.apk, if-no-files-found: error }
       - name: Veröffentlichung
@@ -40,3 +52,13 @@ jobs:
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Gesundheits-Assistent ${GITHUB_REF_NAME#v}" --generate-notes
           if [ -f "versionen/$GITHUB_REF_NAME.md" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "versionen/$GITHUB_REF_NAME.md"; fi
           gh release upload "$GITHUB_REF_NAME" "Gesundheits-Assistent-${GITHUB_REF_NAME}.apk" --clobber
+
+      - name: Freigegebene Version 1.2.0 veröffentlichen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v1.2.0'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          set -euo pipefail
+          grep -F 'versionName = "1.2.0"' app/build.gradle.kts
+          cp app/build/outputs/apk/release/app-release.apk Gesundheits-Assistent-v1.2.0.apk
+          gh release create v1.2.0 Gesundheits-Assistent-v1.2.0.apk --target "$GITHUB_SHA" --title "Gesundheits-Assistent 1.2.0" --notes-file versionen/v1.2.0.md
+          gh release view v1.2.0 --json url,assets --jq '.url, .assets[].url'

@@ -6,14 +6,15 @@ import java.time.LocalTime
 
 /** Eine Zeile der Tabelle HHIST aus der alten App „Health Assistant“. */
 data class LegacyRow(val id: Long, val at: String, val type: String, val desc: String?, val v: List<Double?>, val cond: String?, val note: String?, val importance: Int?, val stat1: String?, val stat2: String?, val times: List<Pair<String, Double>>)
-data class LegacyResult(val entries: List<Entry>, val plans: List<MedPlan>, val skipped: Int)
+data class LegacyResult(val entries: List<Entry>, val plans: List<MedPlan>, val skipped: Int, val omittedPending: Int)
 
 object Legacy {
     fun date(s: String): LocalDateTime? = runCatching { val t = s.trim().replace(' ', 'T'); if (t.length <= 10) LocalDate.parse(t).atStartOfDay() else LocalDateTime.parse(t).withSecond(0).withNano(0) }.getOrNull()
 
-    fun convert(rows: List<LegacyRow>, now: LocalDateTime): LegacyResult {
+    fun convert(rows: List<LegacyRow>, now: LocalDateTime, includePending: Boolean = true): LegacyResult {
         val out = ArrayList<Entry>(); var skipped = 0; val src = "Health Assistant"
-        val plans = plans(rows)
+        var omittedPending = 0
+        val plans = plans(rows).map { if (includePending) it else it.copy(skipThrough = now) }
         for (r in rows) {
             val at = date(r.at); if (at == null) { skipped++; continue }
             val note = r.note.orEmpty(); val v = r.v
@@ -22,6 +23,7 @@ object Legacy {
                     if (a <= 2) continue // Beginn, Dosisänderung, Ende stecken im Einnahmeplan
                     val open = a != 6 && v[3] == 1.0
                     if (open && at > now) continue // Zukünftige Termine legt der Plan neu an
+                    if (open && !includePending) { omittedPending++; continue }
                     val plan = plans.firstOrNull { it.name.equals(r.desc, true) && it.start <= at && (it.end == null || it.end >= at) }
                     out += Entry(type = T.MED, at = at, v1 = v[0], v2 = v[1] ?: 1.0, note = note, source = src, attrs = buildMap {
                         put("name", r.desc.orEmpty()); put("unit", unit(r.cond)); put("status", if (a == 6) Med.SKIPPED else if (open) Med.SCHEDULED else Med.TAKEN)
@@ -32,7 +34,7 @@ object Legacy {
                 else -> if (Catalog.get(r.type) != null && v[0] != null) out += Entry(type = r.type, at = at, v1 = v[0], note = note, source = src) else skipped++
             }
         }
-        return LegacyResult(out, plans, skipped)
+        return LegacyResult(out, plans, skipped, omittedPending)
     }
 
     private fun unit(s: String?) = when (s) { null, "" -> ""; "microg", "mcg" -> "µg"; "j", "IU" -> "I.E."; else -> s }

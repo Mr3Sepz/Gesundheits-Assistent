@@ -27,7 +27,35 @@ fun DataPage(s: AppState) {
     val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { u -> if (u != null) work { Backup.write(ctx, u, Backup.create(s)); Store.configNow { it.copy(lastBackup = LocalDate.now().toString(), backupError = null) }; "Sicherung mit ${s.entries.size} Einträgen gespeichert und geprüft." } }
     val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> if (u != null) work { Backup.write(ctx, u, Exporter.csv(s.entries) { s.config.unit(it) }.toByteArray()); "Tabelle mit ${s.entries.size} Zeilen gespeichert." } }
     val openZip = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) work { restore = Backup.parse(Backup.read(ctx, u)); null } }
-    val openOld = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) work { val r = Backup.importLegacy(ctx, Backup.read(ctx, u)); "${r.added} Einträge und ${r.plans} ${if (r.plans == 1) "Medikamentenplan" else "Medikamentenpläne"} übernommen." + (if (r.duplicates > 0) " ${r.duplicates} waren schon vorhanden." else "") + (if (r.skipped > 0) " ${r.skipped} waren nicht lesbar und wurden ausgelassen." else "") + if (r.person) " Basisdaten zur Person sind ebenfalls da." else "" } }
+    var oldFile by remember { mutableStateOf<Uri?>(null) }
+    val openOld = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { oldFile = it }
+    oldFile?.let { uri ->
+        fun startImport(includePending: Boolean) {
+            oldFile = null
+            work {
+                val r = Backup.importLegacy(ctx, Backup.read(ctx, uri), includePending)
+                buildString {
+                    append("${r.added} Einträge und ${r.plans} ${if (r.plans == 1) "Medikamentenplan" else "Medikamentenpläne"} übernommen.")
+                    if (r.omittedPending > 0) append(" Offene Einnahmen übersprungen: ${r.omittedPending}.")
+                    if (r.duplicates > 0) append(" ${r.duplicates} waren schon vorhanden.")
+                    if (r.skipped > 0) append(" ${r.skipped} waren nicht lesbar und wurden ausgelassen.")
+                    if (r.person) append(" Basisdaten zur Person sind ebenfalls da.")
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { oldFile = null },
+            title = { Text("Offene Einnahmen übernehmen?") },
+            text = { Text("Du kannst bisher fällige, unbestätigte Medikamenteneinnahmen überspringen. Als „Genommen“ oder „Ausgelassen“ markierte Einnahmen, Medikamentenpläne und künftige Termine bleiben erhalten.") },
+            confirmButton = {
+                Column(Modifier.fillMaxWidth()) {
+                    Btn("Offene Einnahmen überspringen", { startImport(false) }, Modifier.fillMaxWidth(), primary = true)
+                    Btn("Alles übernehmen", { startImport(true) }, Modifier.fillMaxWidth())
+                    TextButton({ oldFile = null }) { Text("Abbrechen") }
+                }
+            }
+        )
+    }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { u -> if (u != null) work { ctx.contentResolver.takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION); Store.configNow { it.copy(backupFolder = u.toString()) }; Backup.auto(ctx, true); Store.state.value.config.backupError ?: if (s.entries.isEmpty()) "Ordner gemerkt. Gesichert wird, sobald es Einträge gibt." else "Erste Sicherung liegt im gewählten Ordner." } }
     Page("Daten", nav::back) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())

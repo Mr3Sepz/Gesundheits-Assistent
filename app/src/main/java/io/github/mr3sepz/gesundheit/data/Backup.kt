@@ -83,24 +83,24 @@ object Backup {
         } catch (x: Exception) { Store.configNow { it.copy(backupError = "Automatische Sicherung fehlgeschlagen: ${x.message}") } }
     }
 
-    data class LegacyInfo(val added: Int, val duplicates: Int, val plans: Int, val skipped: Int, val person: Boolean)
+    data class LegacyInfo(val added: Int, val duplicates: Int, val plans: Int, val skipped: Int, val omittedPending: Int, val person: Boolean)
 
     /** Übernimmt eine Sicherung (.exp/.zip) oder die Datenbank hass.db der alten App. Vorhandene Einträge bleiben. */
-    suspend fun importLegacy(c: Context, b: ByteArray): LegacyInfo = withContext(Dispatchers.IO) {
+    suspend fun importLegacy(c: Context, b: ByteArray, includePending: Boolean): LegacyInfo = withContext(Dispatchers.IO) {
         val s = Store.ready(); val f = File(c.cacheDir, "legacy").apply { deleteRecursively(); mkdirs() }; var prefs: ByteArray? = null
         try {
             if (String(b, 0, minOf(15, b.size)) == "SQLite format 3") File(f, "hass.db").writeBytes(b)
             else { val m = files(b); m.forEach { (n, x) -> val short = n.substringAfterLast('/'); if (short in setOf("hass.db", "hass.db-wal", "hass.db-journal")) File(f, short).writeBytes(x); if (short == "com.wsmrs.hassi_preferences.xml") prefs = x } }
             val file = File(f, "hass.db"); require(file.exists()) { "In der Datei steckt keine Datenbank der alten App." }
             val rows = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { rows(it) }
-            val r = Legacy.convert(rows, LocalDateTime.now())
+            val r = Legacy.convert(rows, LocalDateTime.now(), includePending)
             fun key(e: Entry) = listOf(e.type, e.at, e.v1, e.v2, e.v3, e.attrs["name"], e.note)
             val have = s.entries.mapTo(HashSet()) { key(it) }; val fresh = r.entries.filter { key(it) !in have }
             val newPlans = r.plans.filter { p -> s.plans.none { it.name == p.name && it.start == p.start } }; val ids = Store.addPlans(newPlans)
             Store.importAll(fresh.map { e -> e.attrs["plan"]?.toLongOrNull()?.let { ids[it] }?.let { e.copy(attrs = e.attrs + ("plan" to it.toString())) } ?: e.copy(attrs = e.attrs - "plan" - "slot") })
             Store.daily(); Reminders.schedule(c)
             val p = prefs?.let { person(it) }; val take = p != null && s.config.person == Person(); if (take) Store.configNow { it.copy(person = p!!) }
-            LegacyInfo(fresh.size, r.entries.size - fresh.size, newPlans.size, r.skipped, take)
+            LegacyInfo(fresh.size, r.entries.size - fresh.size, newPlans.size, r.skipped, r.omittedPending, take)
         } finally { f.deleteRecursively() }
     }
 

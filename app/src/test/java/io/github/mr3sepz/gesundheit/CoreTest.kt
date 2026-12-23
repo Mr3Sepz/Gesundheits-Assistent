@@ -117,6 +117,24 @@ class CoreTest {
         val p = r.plans.single(); assertEquals(LocalDateTime.of(2030, 1, 5, 9, 0), p.end); assertEquals(LocalTime.of(8, 0), p.times[0].first); assertEquals("1", r.entries[2].attrs["plan"]); assertEquals(Med.TAKEN, r.entries[2].attrs["status"])
     }
 
+    @Test fun legacyPendingChoice() {
+        fun row(id: Long, at: LocalDateTime, status: String, pending: Double) =
+            LegacyRow(id, at.toString(), T.MED, "Test", listOf(1.0, 1.0, null, pending, null, null),
+                "mg", null, null, status, "0", listOf("12:00" to 1.0, "18:00" to 1.0))
+        val rows = listOf(row(1, now.minusDays(4), "0", 0.0), row(2, now.minusDays(3), "4", 0.0),
+            row(3, now.minusDays(2), "6", 1.0), row(4, now.minusDays(1), "4", 1.0),
+            row(5, now, "4", 1.0), row(6, now.plusHours(6), "4", 1.0))
+        val all = Legacy.convert(rows, now, includePending = true)
+        assertEquals(2, all.entries.count { it.pending })
+        assertNull(all.plans.single().skipThrough)
+        val filtered = Legacy.convert(rows, now, includePending = false)
+        assertEquals(2, filtered.omittedPending)
+        assertEquals(listOf(Med.TAKEN, Med.SKIPPED), filtered.entries.map { it.attrs["status"] })
+        val plan = MedPlan.fromJson(Json.obj(Json.write(filtered.plans.single().toJson())))
+        val missing = Med.missing(listOf(plan), filtered.entries, now.plusHours(1), 7)
+        assertEquals(listOf(now.plusHours(6), now.plusDays(1), now.plusDays(1).plusHours(6)), missing.map { it.at })
+    }
+
     @Test fun exportAndSummary() {
         val l = listOf(bp("2030-01-01T08:00", 120, 80), Entry(type = T.LDL, at = now, v1 = 100.0, note = "=1+1;x"))
         val c = Exporter.csv(l) { if (it == T.LDL) 1 else 0 }; assertTrue(c, "2,59" in c); assertTrue("\"'=1+1;x\"" in c); assertTrue(";120;80;60;mmHg" in c)

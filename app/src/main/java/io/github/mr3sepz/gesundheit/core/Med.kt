@@ -10,16 +10,19 @@ data class MedPlan(
     val mode: Int = Med.DAILY, val everyHours: Int = 8, val amount: Double = 1.0,
     val times: List<Pair<LocalTime, Double>> = listOf(LocalTime.of(8, 0) to 1.0),
     val limitDays: Int? = null, val limitDoses: Double? = null,
+    // Beim Altimport übersprungene Termine auch nach einem Neustart nicht nachtragen.
+    val skipThrough: LocalDateTime? = null,
 ) {
     fun label() = name + if (dose > 0) " ${fmtShort(dose)} $unit" else ""
     fun toJson(): Map<String, Any?> = mapOf("id" to id, "name" to name, "dose" to dose, "unit" to unit, "note" to note, "start" to start.toString(), "end" to end?.toString(),
-        "mode" to mode, "hours" to everyHours, "amount" to amount, "times" to times.map { mapOf("t" to it.first.toString(), "n" to it.second) }, "days" to limitDays, "doses" to limitDoses)
+        "mode" to mode, "hours" to everyHours, "amount" to amount, "times" to times.map { mapOf("t" to it.first.toString(), "n" to it.second) }, "days" to limitDays, "doses" to limitDoses, "skipThrough" to skipThrough?.toString())
     companion object {
         @Suppress("UNCHECKED_CAST")
         fun fromJson(j: Map<String, Any?>) = MedPlan((j["id"] as? Double)?.toLong() ?: 0, j["name"] as String, j["dose"] as? Double ?: 0.0, j["unit"] as? String ?: "", j["note"] as? String ?: "",
             LocalDateTime.parse(j["start"] as String), (j["end"] as? String)?.let { LocalDateTime.parse(it) }, (j["mode"] as? Double)?.toInt() ?: 0, (j["hours"] as? Double)?.toInt() ?: 8,
             j["amount"] as? Double ?: 1.0, (j["times"] as? List<Map<String, Any?>>).orEmpty().map { LocalTime.parse(it["t"] as String) to (it["n"] as? Double ?: 1.0) },
-            (j["days"] as? Double)?.toInt(), j["doses"] as? Double)
+            (j["days"] as? Double)?.toInt(), j["doses"] as? Double,
+            (j["skipThrough"] as? String)?.let { LocalDateTime.parse(it) })
     }
 }
 
@@ -60,6 +63,7 @@ object Med {
         val have = entries.filter { it.type == T.MED }.mapNotNullTo(HashSet()) { e -> e.attrs["plan"]?.let { it to e.attrs["slot"] } }
         val to = now.toLocalDate().plusDays(1).atTime(23, 59)
         return plans.flatMap { p -> doses(p, now.minusDays(daysBack.toLong()).toLocalDate().atStartOfDay(), to)
+            .filter { p.skipThrough == null || it.at > p.skipThrough }
             .filter { (p.id.toString() to it.at.toString()) !in have }
             .map { Entry(type = T.MED, at = it.at, v1 = p.dose, v2 = it.amount, attrs = mapOf("name" to p.name, "unit" to p.unit, "status" to SCHEDULED, "plan" to p.id.toString(), "slot" to it.at.toString())) } }
     }

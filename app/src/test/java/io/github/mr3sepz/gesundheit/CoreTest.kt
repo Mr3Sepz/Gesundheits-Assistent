@@ -186,4 +186,41 @@ class CoreTest {
         val x = c(1990, shot("2020-01-01", "TET,DIP,PER,POL", "A"), shot("1992-01-01", "MEA")); assertTrue(x["Tetanus und Diphtherie"]!! && x["Pertussis (Keuchhusten)"]!! && x["Poliomyelitis (Kinderlähmung)"]!!); assertFalse(x["Masern"]!!)
         assertFalse(c(1990, shot("2016-12-01", "TET,DIP"))["Tetanus und Diphtherie"]!!); assertTrue(c(1950, shot("2026-10-01", "INF"))["Influenza (Grippe)"]!!); assertFalse(c(1950, shot("2025-10-01", "INF"))["Influenza (Grippe)"]!!)
     }
+
+    @Test fun periodsAndModes() {
+        fun row(n:Long, strength:Double, status:String="4") = LegacyRow(n,now.minusDays(10-n).toString(),T.MED,"Demo",
+            listOf(strength,1.0,null,0.0,null,null),"mg",null,null,status,null,emptyList())
+        val result = Legacy.convert(listOf(row(1,2.0),row(2,2.0,"6"),row(5,2.0),row(6,3.0)),now,false)
+        assertEquals(2,result.plans.size)
+        assertEquals(0,result.entries.size)
+        assertEquals(now.minusDays(4),result.plans.last().end)
+        val p = Med.withTimes(MedPlan(id=4,name="Test",start=now.minusDays(1),scheme=listOf(1.0,0.0,0.5,0.25)),Med.defaults)
+        assertEquals("1–0–½–¼",Med.compact(p))
+        assertEquals(p,MedPlan.fromJson(Json.obj(Json.write(p.toJson()))))
+        for (track in listOf(false,true)) for (alert in listOf(false,true)) {
+            val plans = listOf(p.copy(track=track,alert=alert))
+            val diary = Med.missing(plans,emptyList(),now,1)
+            assertEquals(track,diary.isNotEmpty())
+            assertEquals(alert,Med.notices(plans,diary,now).isNotEmpty())
+        }
+        val old = MedPlan.fromJson(Json.obj(Json.write(p.toJson() - "track" - "alert" - "scheme")))
+        assertTrue(old.track && old.alert && old.scheme.isEmpty())
+    }
+
+    @Test fun laboratory() {
+        assertEquals(19,Catalog.of(Cat.LIVER).size)
+        assertEquals(1.0,Catalog.get("AST")!!.unit(1).fromBase(60.0),1e-8)
+        val r = LabRange("Indiv",high=9.0,strictHigh=true)
+        assertEquals("↑",r.flag(9.0))
+        assertEquals("✓",r.flag(8.9))
+        val e = Entry(type="GGT",at=now,v1=9.0)
+        val x = Labs.snapshot(e,mapOf("GGT" to r.encode()),Person())
+        assertEquals(x,Labs.snapshot(x,emptyMap(),Person()))
+        assertTrue("Indiv" in Exporter.csv(listOf(x)))
+        assertTrue("Auto" in Labs.label(Labs.snapshot(e,emptyMap(),Person()),0))
+        val table=TableReader.read("Datum;Befund;Enzym\n01.01.2030;<1:40;1,5".toByteArray(),';')
+        val items=Importer.run(table,ImportProfile("Demo","Datum",maps=listOf(ColMap("Befund","ANA"),ColMap("Enzym","AST",1)))).entries
+        assertEquals("<1:40",Exporter.valueText(items.first { it.type=="ANA" }))
+        assertEquals(90.0,items.first { it.type=="AST" }.v1!!,0.001)
+    }
 }

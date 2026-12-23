@@ -1,6 +1,8 @@
 @file:OptIn(ExperimentalLayoutApi::class)
 package io.github.mr3sepz.gesundheit.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -22,7 +24,7 @@ fun NewEntry(s: AppState) {
     @Composable fun metric(id: String, i: androidx.compose.ui.graphics.vector.ImageVector) { val m = Catalog.get(id)!!; row(m.name, m.hint.ifEmpty { null }, i, Screen.Edit(id)) }
     Page("Neuer Eintrag", nav::back) {
         Panel("Blutdruck") { metric(T.PRESS, Icons.Default.Favorite); metric(T.PRESS_DAY, Icons.Default.LightMode); metric(T.PRESS_NIGHT, Icons.Default.DarkMode); metric(T.PRESS_24H, Icons.Default.Schedule) }
-        Panel("Laborwerte") { row("Blutfette (Lipide)", "LDL, HDL, Triglyceride, Gesamtcholesterin, Lp(a), ApoB", Icons.Default.WaterDrop, Screen.Panel(Cat.LIPID)); row("Vitamine", "Vitamin D, B12 und weitere", Icons.Default.Science, Screen.Panel(Cat.VITAMIN)); metric(T.GLUC, Icons.Default.Bloodtype); metric(T.GLUC2H, Icons.Default.Bloodtype) }
+        Panel("Blutwerte") { row("Galle / Leber", "Leberenzyme, Bilirubin, Antikörper und weitere", Icons.Default.Science, Screen.Panel(Cat.LIVER)); row("Blutfette (Lipide)", "LDL, HDL, Triglyceride, Gesamtcholesterin, Lp(a), ApoB", Icons.Default.WaterDrop, Screen.Panel(Cat.LIPID)); row("Vitamine", "Vitamin D, B12 und weitere", Icons.Default.Science, Screen.Panel(Cat.VITAMIN)); metric(T.GLUC, Icons.Default.Bloodtype); metric(T.GLUC2H, Icons.Default.Bloodtype) }
         Panel("Medikamente") { row("Medikament genommen", "Einzelne Einnahme eintragen", Icons.Default.Medication, Screen.Edit(T.MED)); row("Medikamentenplan", "Einnahmezeiträume und optionale Erinnerungen", Icons.Default.Alarm, Screen.Plans) }
         Panel("Impfungen") { row("Impfung eintragen", "Impfstoff, Charge und nächster Termin", Icons.Default.Vaccines, Screen.Shot()); row("Impfübersicht", "Schutz, Termine und STIKO-Empfehlungen", Icons.Default.VerifiedUser, Screen.Vaccines) }
         Panel("Körper") { metric(T.WEIGHT, Icons.Default.MonitorWeight); metric(T.WAIST, Icons.Default.Straighten); metric(T.HEIGHT, Icons.Default.Height); metric(T.TEMP, Icons.Default.Thermostat); metric(T.FAT, Icons.Default.Percent); metric(T.WATER, Icons.Default.Percent) }
@@ -41,6 +43,7 @@ private fun check(m: Metric, u: MUnit, t: String): Pair<Double?, String?> { val 
 @Composable
 fun EntryForm(s: AppState, type: String, e: Entry?) {
     val nav = LocalNav.current; val m = Catalog.get(type) ?: run { UnknownEntry(e); return }; var tried by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
+    val refs = remember { mutableStateMapOf<String,LabRange>() }
     val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; val avg = m.kind == Kind.PRESSURE && type != T.PRESS
     var at by remember { mutableStateOf(e?.at ?: now) }; var note by remember { mutableStateOf(e?.note ?: "") }; var unit by remember { mutableIntStateOf(s.config.unit(type)) }
     val u = m.unit(unit); val dec = if (e?.calculated == true) 1 else u.decimals
@@ -58,7 +61,9 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
         Kind.MEDICATION -> !attrs["name"].isNullOrBlank() && Med.fraction(amount) != null && (dose.isBlank() || parseNumber(dose) != null); Kind.NOTE -> note.isNotBlank(); else -> true }
     fun build(): Entry { val x = (e ?: Entry(type = type, at = at)).copy(at = if (avg) Pressure.stamp(type, at.toLocalDate()) else at, note = note.trim(), attrs = attrs.filterValues { it.isNotEmpty() }.let { if (avg) it - "calc" - "n" - "full" else it }.toMap(), source = if (avg) "" else e?.source ?: "")
         return when (m.kind) { Kind.PRESSURE -> x.copy(v1 = base.first, v2 = dia.first, v3 = pulse.first); Kind.VALUE -> x.copy(v1 = base.first); Kind.DURATION -> x.copy(v1 = dur); Kind.MEDICATION -> x.copy(v1 = parseNumber(dose) ?: 0.0, v2 = Med.fraction(amount)); Kind.STOOL -> x.copy(v1 = i1.toDouble(), v2 = i2.toDouble()); else -> x.copy(v1 = i1.toDouble()) } }
-    fun save() { tried = true; if (!ok) return; if (unit != s.config.unit(type)) Store.config { it.copy(units = it.units + (type to unit)) }; Store.save(build()); nav.back() }
+    fun save() { tried = true; if (!ok) return; if (unit != s.config.unit(type)) Store.config { it.copy(units = it.units + (type to unit)) }; val item = build()
+        rememberDefaults(refs)
+        Store.save(item.withRange(refs)); nav.back() }
     Page(m.name, nav::back, actions = { if (e != null) IconButton({ del = true }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", ::save, primary = true) }) {
         if (e?.calculated == true) Panel { Text("Dieser Durchschnitt wurde aus ${e.attrs["n"]} Messungen berechnet. Speicherst du ihn hier, gilt er als von Hand eingetragen und wird nicht mehr automatisch aktualisiert.") }
         else if (m.hint.isNotEmpty()) Small(m.hint)
@@ -78,11 +83,12 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
             Kind.STOOL -> { Choice("Beschaffenheit", Catalog.stool.mapIndexed { i, t -> i to t }, i1, { i1 = it }); Choice("Menge", Catalog.amount.mapIndexed { i, t -> i to t }, i2, { i2 = it }) }
             Kind.URINE -> Choice("Befund", Catalog.urine.mapIndexed { i, t -> i to t }, i1, { i1 = it })
             Kind.NOTE -> Choice("Wichtigkeit", Catalog.importance.mapIndexed { i, t -> i to t }, i1, { i1 = it })
-            Kind.VACCINE -> {}
+            Kind.RESULT, Kind.VACCINE -> {}
             Kind.MEDICATION -> { MedName(s, attrs["name"] ?: "", tried) { n, p -> attrs["name"] = n; p?.let { dose = if (it.first > 0) fmtShort(it.first) else ""; attrs["unit"] = it.second } }
                 DoseRow(dose, { dose = it }, attrs["unit"] ?: "mg", { attrs["unit"] = it }); Field("Anzahl", amount, { amount = it }, error = if (Med.fraction(amount) == null) "Zahl oder Bruch, z. B. 1/2" else null, hint = "Auch Brüche wie 1/2 oder 1 1/2")
                 Choice("Status", listOf(Med.TAKEN to "Genommen", Med.SKIPPED to "Ausgelassen") + if (e?.pending == true) listOf(Med.SCHEDULED to "Noch offen") else emptyList(), attrs["status"] ?: Med.TAKEN, { attrs["status"] = it }) }
         }
+        if (Labs.numeric(m)) RangeButton(s.config,m,u,at,e,refs)
         Field(if (m.kind == Kind.NOTE) "Text" else "Notiz", note, { note = it }, lines = if (m.kind == Kind.NOTE) 4 else 2, error = if (tried && m.kind == Kind.NOTE && note.isBlank()) "Bitte Text eingeben" else null)
     }
     if (del && e != null) Confirm("Eintrag löschen?", "Der Eintrag vom ${e.at.format(Exporter.dt)} wird endgültig gelöscht.", "Löschen", { del = false }) { Store.delete(setOf(e.id)); nav.back() }
@@ -105,15 +111,22 @@ fun DoseRow(dose: String, onDose: (String) -> Unit, unit: String, onUnit: (Strin
 fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
     val nav = LocalNav.current; val old = remember { s.entries.filter { at0 != null && it.at == at0 && Catalog.get(it.type)?.cat == cat }.associateBy { it.type } }
     var at by remember { mutableStateOf(at0 ?: LocalDateTime.now().withSecond(0).withNano(0)) }; var note by remember { mutableStateOf(old.values.firstOrNull { it.note.isNotEmpty() }?.note ?: "") }
+    val refs = remember { mutableStateMapOf<String,LabRange>() }
     val ms = Catalog.of(cat).filter { it.id != T.LPA_MG }; var more by remember { mutableStateOf(old.keys.any { it !in Catalog.primaryVitamins }) }; var lpaMg by remember { mutableStateOf(T.LPA_MG in old || T.LPA_NMOL !in old && s.entries.firstOrNull { it.type == T.LPA_MG || it.type == T.LPA_NMOL }?.type == T.LPA_MG) }
     val units = remember { mutableStateMapOf<String, Int>().apply { ms.forEach { put(it.id, s.config.unit(it.id)) } } }
-    val text = remember { mutableStateMapOf<String, String>().apply { Catalog.of(cat).forEach { m -> old[m.id]?.v1?.let { put(m.id, m.unit(s.config.unit(m.id)).format(it)) } } } }; var tried by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
+    val text = remember { mutableStateMapOf<String, String>().apply { Catalog.of(cat).forEach { m -> old[m.id]?.attrs?.get("result")?.let { put(m.id,it) }; old[m.id]?.v1?.let { put(m.id, m.unit(s.config.unit(m.id)).format(it)) } } } }; var tried by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
     fun active() = ms.map { if (it.id == T.LPA_NMOL && lpaMg) Catalog.get(T.LPA_MG)!! else it }
-    fun err(m: Metric): String? = text[m.id]?.takeIf { it.isNotBlank() }?.let { check(m, m.unit(units[m.id] ?: 0), it).second }
+    fun err(m: Metric): String? = if (m.kind == Kind.RESULT) null else text[m.id]?.takeIf { it.isNotBlank() }?.let { check(m, m.unit(units[m.id] ?: 0), it).second }
     fun save() { tried = true; val filled = active().filter { !text[it.id].isNullOrBlank() }; if (filled.isEmpty() || filled.any { err(it) != null } || at > LocalDateTime.now().plusMinutes(5)) return
-        val list = filled.map { m -> val v = check(m, m.unit(units[m.id] ?: 0), text[m.id]!!).first!!; val o = old[m.id]
+        val list = filled.map { m ->
+            if (m.kind == Kind.RESULT) {
+                val e = old[m.id] ?: Entry(type=m.id,at=at)
+                return@map e.copy(at=at, note=note.trim(), attrs=e.attrs + ("result" to text.getValue(m.id).trim()))
+            }
+            val v = check(m, m.unit(units[m.id] ?: 0), text[m.id]!!).first!!; val o = old[m.id]
             // Unveränderte Anzeige behält den exakt gespeicherten Wert, damit durch Runden nichts driftet.
-            val same = o?.v1 != null && m.unit(units[m.id] ?: 0).format(o.v1) == text[m.id]; (o ?: Entry(type = m.id, at = at)).copy(at = at, v1 = if (same) o!!.v1 else v, note = note.trim()) }
+            val same = o?.v1 != null && m.unit(units[m.id] ?: 0).format(o.v1) == text[m.id]; (o ?: Entry(type = m.id, at = at)).copy(at = at, v1 = if (same) o!!.v1 else v, note = note.trim()).withRange(refs) }
+        rememberDefaults(refs.filterKeys { id -> filled.any { it.id==id } })
         val changed = units.filter { (k, v) -> v != s.config.unit(k) }; if (changed.isNotEmpty()) Store.config { it.copy(units = it.units + changed) }
         Store.save(*list.toTypedArray(), delete = old.values.filter { o -> list.none { it.id == o.id } }.mapTo(HashSet()) { it.id }); nav.back() }
     Page(cat.title, nav::back, actions = { if (old.isNotEmpty()) IconButton({ del = true }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", ::save, primary = true) }) {
@@ -121,11 +134,23 @@ fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
         if (at > LocalDateTime.now().plusMinutes(5)) Text("Das Datum liegt in der Zukunft.", color = MaterialTheme.colorScheme.error)
         if (tried && active().all { text[it.id].isNullOrBlank() }) Text("Bitte mindestens einen Wert eingeben.", color = MaterialTheme.colorScheme.error)
         active().filter { cat != Cat.VITAMIN || more || it.id in Catalog.primaryVitamins }.forEach { m ->
+            if (m.kind == Kind.RESULT) {
+                Field(m.name, text[m.id].orEmpty(), { text[m.id]=it }, hint=if(m.id in listOf("SMA","ANA","AMA")) "Befund oder Titer, z. B. <1:80" else "Befund oder ergänzender Text")
+                FlowRow { listOf("Negativ","Positiv","Grenzwertig","Unklar").forEach { label ->
+                    TextButton({ text[m.id]=label }) { Text(label) }
+                } }
+                return@forEach
+            }
             val lpa = m.id == T.LPA_MG || m.id == T.LPA_NMOL; val un = units[m.id] ?: 0
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(if (lpa) "Lipoprotein(a) – Lp(a)" else m.name, text[m.id] ?: "", { text[m.id] = it }, Modifier.weight(1.6f), true, if (!lpa && m.units.size == 1) m.units[0].label else null, err(m), m.hint.ifEmpty { null })
                 if (lpa) Choice("Einheit", listOf(false to "nmol/l", true to "mg/dl"), lpaMg, { lpaMg = it }, Modifier.weight(1f))
-                else if (m.units.size > 1) Choice("Einheit", m.units.mapIndexed { i, x -> i to x.label }, un, { units[m.id] = it }, Modifier.weight(1f)) } }
+                else if (m.units.size > 1) Choice("Einheit", m.units.mapIndexed { i, x -> i to x.label }, un, { n ->
+                    parseNumber(text[m.id])?.let { v -> text[m.id] = m.unit(n).format(m.unit(un).toBase(v)) }
+                    units[m.id] = n
+                }, Modifier.weight(1f)) }
+            if (!text[m.id].isNullOrBlank()) RangeButton(s.config,m,m.unit(un),at,old[m.id],refs)
+        }
         if (cat == Cat.VITAMIN) TextButton({ more = !more }) { Text(if (more) "Weniger Vitamine zeigen" else "Weitere Vitamine zeigen") }
         val tc = parseNumber(text[T.TC]); val hdl = parseNumber(text[T.HDL]); if (cat == Cat.LIPID && tc != null && hdl != null && units[T.TC] == units[T.HDL] && tc > hdl) Catalog.get(T.TC)!!.unit(units[T.TC] ?: 0).let { Small("Daraus berechnet: Non-HDL-Cholesterin ${fmt(tc - hdl, it.decimals)} ${it.label}") }
         Field("Notiz", note, { note = it }, lines = 2) }
@@ -245,4 +270,50 @@ fun PlanForm(s: AppState, p0: MedPlan?) {
             confirmButton = { TextButton({ ask=null; save(true) }, enabled = changeAt > p0!!.start && (p.end?.let { changeAt <= it } ?: true)) { Text("Neuer Zeitraum") } },
             dismissButton = { TextButton({ ask=null; save(false) }) { Text("Eintrag korrigieren") } })
     }
+}
+
+private fun Entry.withRange(edits: Map<String,LabRange>) =
+    edits[type]?.let { copy(attrs=attrs + ("ref" to it.encode())) } ?: this
+
+private fun rememberDefaults(edits: Map<String,LabRange>) {
+    if (edits.isEmpty()) return
+    Store.config { c -> c.copy(labDefaults = (c.labDefaults - edits.keys) +
+        edits.filterValues { it.source=="Indiv" }.mapValues { it.value.encode() }) }
+}
+
+@Composable
+private fun RangeButton(c: Config, m: Metric, u: MUnit, at: LocalDateTime, old: Entry?,
+                        edits: MutableMap<String,LabRange>) {
+    val auto = Labs.auto(m.id,c.person,at.toLocalDate())
+    val current = edits[m.id] ?: if (old != null) LabRange.decode(old.attrs["ref"]) ?: LabRange("–")
+        else LabRange.decode(c.labDefaults[m.id]) ?: auto
+    var show by remember(m.id) { mutableStateOf(false) }
+    TextButton({ show=true }) {
+        Text(current.label(u) + " · Anpassen",color=when(current.source) {
+            "Indiv" -> Color(0xFF9961D1)
+            "Auto" -> Color(0xFF3888CE)
+            else -> MaterialTheme.colorScheme.primary
+        })
+    }
+    if (!show) return
+    fun initial(v: Double?) = v?.let { fmt(u.fromBase(it),6).trimEnd('0').trimEnd(',') }.orEmpty()
+    var low by remember { mutableStateOf(initial(current.low)) }
+    var high by remember { mutableStateOf(initial(current.high)) }
+    var sl by remember { mutableStateOf(current.strictLow) }
+    var sh by remember { mutableStateOf(current.strictHigh) }
+    val custom = LabRange("Indiv",parseNumber(low)?.let(u::toBase),parseNumber(high)?.let(u::toBase),sl,sh)
+    val ok = custom.valid && (low.isBlank() || custom.low!=null) && (high.isBlank() || custom.high!=null)
+    AlertDialog(onDismissRequest={show=false}, title={Text(m.short)}, text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Small("Auto ist eine Orientierung für Erwachsene. Maßgeblich ist der Laborbefund. Die Auswahl gilt für diese und künftige Messungen.")
+            Btn("Auto · " + auto.label(u).removePrefix("Auto "), { edits[m.id]=auto; show=false })
+            Small("Indiv · Nicht benötigte Grenze leer lassen.")
+            Row { Choice("Von",listOf(false to "≥",true to ">"),sl,{sl=it},Modifier.weight(1f))
+                Field("Untergrenze",low,{low=it},Modifier.weight(2f),true,u.label) }
+            Row { Choice("Bis",listOf(false to "≤",true to "<"),sh,{sh=it},Modifier.weight(1f))
+                Field("Obergrenze",high,{high=it},Modifier.weight(2f),true,u.label) }
+            if (!ok) Small("Mindestens eine gültige Grenze angeben. Untergrenze muss kleiner sein.")
+        }
+    },confirmButton={TextButton({edits[m.id]=custom;show=false},enabled=ok){Text("Indiv übernehmen")}},
+      dismissButton={TextButton({show=false}){Text("Abbrechen")}})
 }

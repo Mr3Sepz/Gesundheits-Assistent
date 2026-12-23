@@ -39,7 +39,7 @@ fun DiaryTab(s: AppState, now: LocalDateTime) {
         }
         if (list.isEmpty()) Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(if (f.active) "Kein Eintrag passt zum Filter." else "Dein Tagebuch ist noch leer."); if (f.active) Btn("Filter zurücksetzen", { nav.filter = DiaryFilter(table = f.table) }) else Btn("Werte aus einer Datei importieren", { nav.go(Screen.Import) }) }
         else if (f.table) DataTable(listOf("Datum", "Art", "Wert", "Einheit", "Details", "Notiz"), listOf(120.dp, 170.dp, 100.dp, 80.dp, 220.dp, 200.dp), list.size, { i -> val e = list[i]; val m = Catalog.get(e.type); val u = s.config.unit(e.type)
-            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else if (e.type == T.VACCINE) e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + Exporter.attrText(e), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
+            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else if (e.type == T.VACCINE) e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + listOf(Exporter.attrText(e), Labs.label(e,u)).filter { it.isNotBlank() }.joinToString(" · "), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             val groups = list.groupBy { it.at.toLocalDate() }
             groups.forEach { (d, l) ->
@@ -61,8 +61,9 @@ private fun EntryRow(e: Entry, c: Config, now: LocalDateTime, i: Int, onClick: (
             Text(if (m?.kind == Kind.PRESSURE || m?.kind == Kind.VALUE || m?.kind == Kind.DURATION) m.short else m?.name ?: e.type)
             val sub = listOfNotNull(Exporter.attrText(e).ifEmpty { null }, e.note.ifEmpty { null }).joinToString(" · ")
             if (sub.isNotEmpty()) Small(sub)
+            if (Labs.numeric(m)) Small(Labs.label(e,c.unit(e.type)))
             if (e.pending) Small(if (e.at > now) "Geplant" else if (e.at < now.minusMinutes(30)) "Überfällig – tippen zum Bestätigen" else "Jetzt fällig", levelColor(if (e.at > now) 0 else 3)) }
-        val g = when { e.type == T.PRESS -> Pressure.grade(e.v1 ?: 0.0, e.v2 ?: 0.0).takeIf { it > 0 }; e.type == T.GLUC && (e.v1 ?: 0.0) >= 126 -> 3; e.type == T.GLUC && (e.v1 ?: 0.0) >= 100 -> 1; else -> null }
+        val g = when { e.type == T.PRESS -> Pressure.grade(e.v1 ?: 0.0, e.v2 ?: 0.0).takeIf { it > 0 }; Labs.numeric(m) -> LabRange.decode(e.attrs["ref"])?.takeIf { it.valid }?.let { if (it.flag(e.v1 ?: 0.0) == "✓") 0 else 3 }; else -> null }
         Text(Exporter.valueText(e, c.unit(e.type)), Modifier.widthIn(max = 200.dp).padding(start = 12.dp), fontWeight = FontWeight.SemiBold, color = if (g != null) levelColor(g) else MaterialTheme.colorScheme.onSurface) }
     if (LocalLook.current == Look.MATERIAL) HorizontalDivider(Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
 }

@@ -31,7 +31,7 @@ object Importer {
         return if (m.kind == Kind.PRESSURE) m.short + ": " + listOf("systolisch", "diastolisch", "Puls")[f - 1] else m.name
     }
     fun targets(): List<String> = Catalog.all.flatMap { m ->
-        when (m.kind) { Kind.PRESSURE -> listOf(1, 2, 3).map { "${m.id}.$it" }; Kind.VALUE, Kind.DURATION -> listOf(m.id); else -> emptyList() } } + textTargets.map { it.first }
+        when (m.kind) { Kind.PRESSURE -> listOf(1, 2, 3).map { "${m.id}.$it" }; Kind.RESULT, Kind.VALUE, Kind.DURATION -> listOf(m.id); else -> emptyList() } } + textTargets.map { it.first }
     fun split(t: String): Pair<String, Int> = if (t.length > 2 && t[t.length - 2] == '.' && t.last() in '1'..'3') t.dropLast(2) to t.last().digitToInt() else t to 1
 
     private val empty = setOf("", "-", "--", "---", "–", "n/a", "na", "null", "nan", "none")
@@ -74,7 +74,7 @@ object Importer {
         return ImportProfile(name, t.headers[dateIdx], t.headers.getOrNull(timeIdx), DateGuess.order(t.rows.map { it.cell(dateIdx) }), maps)
     }
 
-    private fun key(e: Entry) = "${e.type}|${e.at}|${e.v1?.let { Math.round(it * 100) }}|${e.v2?.let { Math.round(it * 100) }}|${e.v3?.let { Math.round(it * 100) }}"
+    private fun key(e: Entry) = "${e.attrs["result"]}|${e.type}|${e.at}|${e.v1?.let { Math.round(it * 100) }}|${e.v2?.let { Math.round(it * 100) }}|${e.v3?.let { Math.round(it * 100) }}"
 
     fun run(t: Table, p: ImportProfile, existing: List<Entry> = emptyList()): ImportResult {
         val idx = t.headers.withIndex().associate { it.value to it.index }
@@ -90,6 +90,7 @@ object Importer {
             if (ti != null) DateGuess.time(row.cell(ti))?.let { at = at.toLocalDate().atTime(it) }
             at = at.withSecond(0).withNano(0)
             var note = ""; var source = ""; val attrs = LinkedHashMap<String, String>()
+            val findings = mutableMapOf<String,String>()
             val vals = LinkedHashMap<String, Array<Double?>>()
             for (m in p.maps) {
                 val i = idx[m.column] ?: continue; val c = row.cell(i); if (c.isEmpty()) continue
@@ -98,6 +99,10 @@ object Importer {
                     in text -> {}
                     else -> {
                         val (id, f) = split(m.target); val metric = Catalog.get(id) ?: continue
+                        if (metric.kind == Kind.RESULT) { findings[id] = c; vals[id] = arrayOfNulls(3); continue }
+                        if (Labs.numeric(metric) && c.trimStart().firstOrNull() in listOf('<','>','≤','≥')) {
+                            err += "$line: Messgrenze bitte als Notiz erfassen"; continue
+                        }
                         val x = parseNumber(c) ?: parseNumber(Regex("-?\\d+([.,]\\d+)?").find(c)?.value)
                         if (x == null) { err += "$line: „${c.take(20)}“ in „${m.column}“ ist keine Zahl"; continue }
                         val b = metric.unit(m.unit).toBase(x)
@@ -110,7 +115,7 @@ object Importer {
                 val press = Catalog.get(id)?.kind == Kind.PRESSURE
                 if (press && (v[0] == null || v[1] == null)) { err += "$line: Blutdruck unvollständig"; continue }
                 if (press && v[1]!! >= v[0]!!) { err += "$line: diastolischer Wert ist nicht kleiner als der systolische"; continue }
-                val e = Entry(type = id, at = at, v1 = v[0], v2 = v[1], v3 = v[2], note = note, attrs = if (press) attrs + ("cond" to "AUTO") else attrs.toMap(), source = source.ifEmpty { "Import: ${p.name}" })
+                val e = Entry(type = id, at = at, v1 = v[0], v2 = v[1], v3 = v[2], note = note, attrs = if (id in findings) attrs + ("result" to findings.getValue(id)) else if (press) attrs + ("cond" to "AUTO") else attrs.toMap(), source = source.ifEmpty { "Import: ${p.name}" })
                 if (seen.add(key(e))) out += e else dup++
             }
         }

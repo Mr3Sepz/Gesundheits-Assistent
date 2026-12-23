@@ -40,10 +40,10 @@ data class MUnit(val label: String, val factor: Double = 1.0, val decimals: Int 
     fun format(b: Double): String = String.format(Locale.GERMANY, "%.${decimals}f", fromBase(b))
 }
 
-enum class Kind { VALUE, PRESSURE, DURATION, STOOL, URINE, NOTE, MEDICATION, VACCINE }
+enum class Kind { RESULT, VALUE, PRESSURE, DURATION, STOOL, URINE, NOTE, MEDICATION, VACCINE }
 enum class Cat(val title: String) {
     PRESSURE("Blutdruck"), BODY("Körper"), SUGAR("Blutzucker"), LIPID("Blutfette (Lipide)"), VITAMIN("Vitamine"),
-    LIFE("Alltag"), MED("Medikamente"), VACCINE("Impfungen"), CUSTOM("Eigene Felder")
+    LIVER("Galle / Leber"), LIFE("Alltag"), MED("Medikamente"), VACCINE("Impfungen"), CUSTOM("Eigene Felder")
 }
 
 /** Orientierungslinie im Diagramm, in der Grundeinheit. level: 0 gut, 1 Hinweis, 2 Grenze */

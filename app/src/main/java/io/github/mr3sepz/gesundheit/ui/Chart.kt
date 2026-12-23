@@ -20,6 +20,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
 data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false)
+data class Band(val at: LocalDateTime, val low: Double?, val high: Double?, val label: String)
 data class Ref(val value: Double, val label: String, val color: Color)
 
 private fun LocalDateTime.sec() = toEpochSecond(ZoneOffset.UTC).toDouble()
@@ -29,7 +30,7 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 
 /** Liniendiagramm: mit zwei Fingern zoomen, seitlich schieben, antippen für den genauen Wert, doppelt tippen zum Zurücksetzen. */
 @Composable
-fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier) {
+fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList()) {
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
     val lo = data.minOf { it.points.first().first.sec() }; val hi = data.maxOf { it.points.last().first.sec() }; val pad = max((hi - lo) * 0.03, 3600.0 * 3)
@@ -40,11 +41,15 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val vis = data.flatMap { s -> s.points.filter { it.first.sec() in x0..x1 }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
     val near = refs.filter { it.value in vis.min() - (vis.max() - vis.min() + vis.max() * 0.15)..vis.max() + (vis.max() - vis.min() + vis.max() * 0.15) }
     var y0 = min(vis.min(), near.minOfOrNull { it.value } ?: 1e300); var y1 = max(vis.max(), near.maxOfOrNull { it.value } ?: -1e300)
+    bands.filter { it.at.sec() in x0..x1 }.forEach { b ->
+        b.low?.let { y0 = min(y0,it); y1=max(y1,it) }
+        b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
+    }
     if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; val step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     Column(modifier) {
-        Text(pick?.let { "${it.first.name}: ${fmtShort(it.third)} $unit am ${it.second.format(Exporter.dt)}" } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+        Text(pick?.let { "${it.first.name}: ${fmtShort(it.third)} $unit am ${it.second.format(Exporter.dt)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(fmtShort(y1), st).size.width.coerceAtLeast(tm.measure(fmtShort(y0 + step), st).size.width).toFloat() + 14f
         Canvas(Modifier.fillMaxWidth().height(260.dp).semantics { contentDescription = desc }
             .pointerInput(lo, hi) { detectTapGestures(onDoubleTap = { view = full }) { o ->
@@ -64,6 +69,14 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             ticks(x0, x1, (w / 72.dp.toPx()).toInt().coerceIn(2, 8)).let { (l, f) -> l.forEach { d -> val x = (left + (d - x0) / (x1 - x0) * w).toFloat(); val t = tm.measure(d.time().format(f), st)
                 drawLine(c.outlineVariant, Offset(x, 0f), Offset(x, h + 6), 1f); if (x - t.size.width / 2 >= 0 && x + t.size.width / 2 <= size.width) drawText(t, topLeft = Offset(x - t.size.width / 2, h + 8)) } }
             clipRect(left, 0f, size.width, h + 2) {
+                bands.forEachIndexed { i,b ->
+                    if (b.high == null && b.low == null) return@forEachIndexed
+                    val from = if (i==0) left else (px(bands[i-1].at)+px(b.at))/2
+                    val until = if (i==bands.lastIndex) size.width else (px(b.at)+px(bands[i+1].at))/2
+                    val top = b.high?.let { py(it) } ?: 0f
+                    val bottom = b.low?.let { py(it) } ?: h
+                    if (until>from && bottom>top) drawRect(Color(0x282EAD59),Offset(from,top),Size(until-from,bottom-top))
+                }
                 near.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(size.width - t.size.width - 6, py(r.value) - t.size.height)) }
                 data.forEach { s ->

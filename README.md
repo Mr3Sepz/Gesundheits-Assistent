@@ -38,3 +38,14 @@ GitHub Actions baut jede Änderung und legt die APK als Artefakt ab. Ein Tag wie
 ## Gesundheitsdaten
 
 Ins Repository gehören keine echten Messwerte. Tests verwenden erfundene Werte, und `.gitignore` sperrt Tabellen, Datenbanken und Sicherungen.
+
+## Referenzbereiche ab 1.2
+
+Auto liefert allgemeine Orientierungswerte für Erwachsene und keine Diagnose oder individuellen Therapieziele. Ohne bekannten Geburtstag wird ein erwachsenes Profil angenommen. Für Kinder sowie bei fehlender belastbarer Vorgabe bleibt die Bewertung leer. Geschlechtsabhängige Bereiche verwenden das gewählte Profil. Indiv übernimmt die Eingabe aus dem Befund für diesen und zukünftige Werte. Alte Messungen ohne gespeicherte Referenz werden nicht nachträglich bewertet. Qualitative Befunde werden im Wortlaut dokumentiert.
+
+Quellen für die Offline-Tabelle in Labs.kt (Dezember 2026)
+
+- MedlinePlus [Laborübersicht](https://medlineplus.gov/ency/article/003468.htm), [Gamma-GT](https://medlineplus.gov/ency/article/003458.htm), [Amylase](https://medlineplus.gov/ency/article/003464.htm), [Bilirubin](https://medlineplus.gov/ency/article/003479.htm), [Ferritin](https://medlineplus.gov/ency/article/003490.htm)
+- MedlinePlus [Blutfette](https://medlineplus.gov/cholesterollevelswhatyouneedtoknow.html), [Vitamin B12](https://medlineplus.gov/ency/article/003705.htm), NIH [Vitamin D](https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/)
+
+Bei neuen Plänen sind Erinnerungen und tägliche Bestätigungen optional. Die vier Uhrzeiten des Schemas stehen in den Einstellungen. Beim alten Health-Assistant-Import werden zusammengehörige bestätigte Einträge zu bearbeitbaren Zeiträumen verdichtet. Die Originaldatei bitte separat aufbewahren.

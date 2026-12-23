@@ -65,7 +65,7 @@ object Store {
         d.beginTransaction()
         try {
             delete.forEach { d.delete("entry", "id=?", arrayOf(it.toString())) }
-            save.forEach { e -> if (e.id == 0L) saved += e.copy(id = d.insertOrThrow("entry", null, values(e))) else { d.update("entry", values(e), "id=?", arrayOf(e.id.toString())); saved += e } }
+            save.forEach { raw -> val e = if (raw.id == 0L) Labs.snapshot(raw,cur.config.labDefaults,cur.config.person) else raw; if (e.id == 0L) saved += e.copy(id = d.insertOrThrow("entry", null, values(e))) else { d.update("entry", values(e), "id=?", arrayOf(e.id.toString())); saved += e } }
             val gone = delete + saved.map { it.id }
             next = next.filter { it.id !in gone } + saved
             if (recalc && days.isNotEmpty()) next = recompute(d, next, r, days)

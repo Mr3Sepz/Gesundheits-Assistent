@@ -29,7 +29,7 @@ private object Sel { var cat by mutableStateOf(Cat.PRESSURE); val types = mutabl
 @Composable
 fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val layer = rememberGraphicsLayer(); val bg = MaterialTheme.colorScheme.background
-    val chartable = Catalog.all.filter { it.kind in setOf(Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
+    val chartable = Catalog.all.filter { it.kind in setOf(Kind.RESULT, Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
     val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || it.cat == Cat.PRESSURE) }
     val chosen = Sel.types[Sel.cat]?.filter { t -> metrics.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else metrics.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
@@ -56,7 +56,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             val pulse = shown.any { it.kind == Kind.PRESSURE }
             val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short.removePrefix("Blutdruck ") + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
             DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(if (shown.size > 1) 150.dp else 64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
-                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
+                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + Labs.label(it,s.config.unit(m.id)).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
@@ -70,12 +70,28 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 Block("Blutdruck", series, refs, "mmHg")
                 val p = shown.mapIndexed { i, m -> Series(if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck "), x.series[(i * 2 + 3) % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v3?.let { e.at to it } }) }
                 if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute")
-            } else shown.groupBy { it.unit(s.config.unit(it.id)).label }.forEach { (u, ms) ->
+            } else shown.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
+                val metric = ms.first()
+                val unit = metric.unit(s.config.unit(metric.id))
+                val u = unit.label
+                val samples = data.filter { it.type == metric.id }.sortedBy { it.at }
+                if (metric.kind == Kind.RESULT) {
+                    Text(metric.name)
+                    samples.takeLast(10).forEach { Small("${it.at.format(dDate)} · ${Exporter.valueText(it)}") }
+                    if (samples.size>10) Small("Weitere Befunde in der Tabelle")
+                    return@forEach
+                }
+                val bands = if (Labs.numeric(metric)) samples.map { e ->
+                    val r = LabRange.decode(e.attrs["ref"])
+                    Band(e.at,r?.low?.let(unit::fromBase),r?.high?.let(unit::fromBase),r?.label(unit) ?: "Keine Referenz")
+                } else emptyList()
                 val series = ms.mapIndexed { i, m -> val un = m.unit(s.config.unit(m.id)); Series(m.short, x.series[i % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }) }
-                val refs = if (ms.size == 1) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
-                Block(ms.joinToString(", ") { it.short }, series, refs, u) }
+                val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
+                Block(ms.joinToString(", ") { it.short }, series, refs, u, bands)
+                if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
+            }
         }
-        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (l.isNotEmpty()) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
+        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
             else { val v = l.mapNotNull { it.v1 }; Text("Durchschnitt ${u.format(v.average())} ${u.label} aus ${v.size} Werten"); Small("Kleinster ${u.format(v.min())}, größter ${u.format(v.max())}") } } }
         Spacer(Modifier.height(24.dp))
@@ -88,10 +104,10 @@ private fun refs(s: AppState, m: Metric, now: LocalDateTime): List<RefLine> {
 }
 
 @Composable
-private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList()) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(title, fontWeight = FontWeight.SemiBold)
     if (series.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { series.filter { it.points.isNotEmpty() }.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(12.dp)) { drawCircle(it.color); }; Small(it.name + if (it.hollow) " (gestrichelt)" else "", modifier = Modifier.padding(start = 6.dp)) } } }
-    LineChart(series, refs, unit, Sel.trend) }
+    LineChart(series, refs, unit, Sel.trend,bands=bands) }
 
 @Composable
 fun ComparePage(s: AppState) {

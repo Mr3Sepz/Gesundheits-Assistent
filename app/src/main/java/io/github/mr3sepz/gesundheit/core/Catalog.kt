@@ -40,11 +40,11 @@ object Catalog {
             refs = listOf(RefLine(30.0, "30", 1), RefLine(50.0, "50", 2)), hint = "Kurz Lp(a). Einheit vom Befund übernehmen – keine exakte Umrechnung in nmol/l möglich", short = "Lp(a)"),
         Metric(T.APOB, "Apolipoprotein B", Cat.LIPID, listOf(MUnit("mg/dl"), MUnit("g/l", 0.01, 2)), 1.0, 1000.0, hint = "Kurz ApoB; Eiweiß auf LDL- und verwandten Teilchen", short = "ApoB"),
 
-        Metric(T.VIT_D, "Vitamin D (25-OH)", Cat.VITAMIN, listOf(MUnit("ng/ml", 1.0, 1), MUnit("nmol/l", 2.496, 0)), 0.0, 1000.0,
+        Metric(T.VIT_D, "Vitamin D (25-OH)", Cat.VITAMIN, listOf(MUnit("ng/ml", 1.0, 1), MUnit("nmol/l", 2.496, 1), MUnit("µg/l",1.0,1)), 0.0, 1000.0,
             refs = listOf(RefLine(12.0, "12", 2), RefLine(20.0, "20", 1)), hint = "25-Hydroxy-Vitamin D (Calcidiol), der übliche Laborwert. µg/l entspricht ng/ml", short = "Vitamin D"),
-        Metric(T.VIT_B12, "Vitamin B12 (gesamt)", Cat.VITAMIN, listOf(MUnit("pg/ml"), MUnit("pmol/l", 0.738, 0)), 0.0, 20000.0, hint = "Cobalamin. ng/l entspricht pg/ml", short = "Vitamin B12"),
+        Metric(T.VIT_B12, "Vitamin B12 (gesamt)", Cat.VITAMIN, listOf(MUnit("pg/ml"), MUnit("pmol/l", 0.738, 0), MUnit("ng/l")), 0.0, 20000.0, hint = "Cobalamin. ng/l entspricht pg/ml", short = "Vitamin B12"),
         Metric("HOLO_TC", "Holotranscobalamin (aktives B12)", Cat.VITAMIN, listOf(MUnit("pmol/l", 1.0, 1)), 0.0, 2000.0, hint = "Holo-TC, der verwertbare Anteil von B12", short = "Holo-TC"),
-        Metric("FOLATE", "Folsäure (Folat, B9)", Cat.VITAMIN, listOf(MUnit("ng/ml", 1.0, 1), MUnit("nmol/l", 2.266, 1)), 0.0, 1000.0, hint = "µg/l entspricht ng/ml", short = "Folsäure"),
+        Metric("FOLATE", "Folsäure (Folat, B9)", Cat.VITAMIN, listOf(MUnit("ng/ml", 1.0, 1), MUnit("nmol/l", 2.266, 1), MUnit("µg/l",1.0,1)), 0.0, 1000.0, hint = "µg/l entspricht ng/ml", short = "Folsäure"),
         Metric("VIT_A", "Vitamin A (Retinol)", Cat.VITAMIN, listOf(MUnit("µg/l"), MUnit("µmol/l", 0.003491, 2)), 0.0, 10000.0, short = "Vitamin A"),
         Metric("VIT_B1", "Vitamin B1 (Thiamin)", Cat.VITAMIN, listOf(MUnit("µg/l", 1.0, 1)), 0.0, 5000.0, short = "Vitamin B1"),
         Metric("VIT_B2", "Vitamin B2 (Riboflavin)", Cat.VITAMIN, listOf(MUnit("µg/l", 1.0, 1)), 0.0, 5000.0, short = "Vitamin B2"),
@@ -53,6 +53,7 @@ object Catalog {
         Metric("VIT_E", "Vitamin E (α-Tocopherol)", Cat.VITAMIN, listOf(MUnit("mg/l", 1.0, 1), MUnit("µmol/l", 2.322, 1)), 0.0, 1000.0, short = "Vitamin E"),
         Metric("VIT_K1", "Vitamin K1 (Phyllochinon)", Cat.VITAMIN, listOf(MUnit("ng/l")), 0.0, 100000.0, short = "Vitamin K1"),
 
+        *Labs.metrics.toTypedArray(),
         Metric(T.PHYSACT, "Körperliche Aktivität", Cat.LIFE, listOf(MUnit("min"), MUnit("h", 1 / 60.0, 2)), 0.0, 1440.0, Kind.DURATION, short = "Aktivität"),
         Metric(T.SMOK, "Zigaretten pro Tag (ab Datum)", Cat.LIFE, listOf(MUnit("pro Tag", 1.0, 1), MUnit("pro Woche", 7.0, 0)), 0.0, 200.0, hint = "Gilt ab dem Datum, bis du etwas Neues einträgst. 0 = rauchfrei", short = "Rauchen"),
         Metric(T.STOOL, "Stuhlgang", Cat.LIFE, listOf(MUnit("")), kind = Kind.STOOL),

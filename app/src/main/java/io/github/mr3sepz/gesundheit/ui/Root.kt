@@ -33,7 +33,7 @@ sealed interface Screen {
 class Nav { val stack = mutableStateListOf<Screen>(); var tab by mutableIntStateOf(0); var filter by mutableStateOf(DiaryFilter())
     fun go(s: Screen) { stack.add(s) }; fun back() { stack.removeLastOrNull2() }
     private fun <T> MutableList<T>.removeLastOrNull2() { if (isNotEmpty()) removeAt(size - 1) }
-    fun edit(e: Entry) { val c = Catalog.get(e.type)?.cat; go(if (e.type == T.VACCINE) Screen.Shot(e) else if ((c == Cat.LIPID || c == Cat.VITAMIN)) Screen.Panel(c, e.at) else Screen.Edit(e.type, e)) } }
+    fun edit(e: Entry) { val c = Catalog.get(e.type)?.cat; go(if (e.type == T.VACCINE) Screen.Shot(e) else if ((c == Cat.LIPID || c == Cat.VITAMIN || c == Cat.LIVER)) Screen.Panel(c, e.at) else Screen.Edit(e.type, e)) } }
 /** Von einer anderen App geteilte Datei, die noch auf den Import wartet. */
 object Shared { var uri by mutableStateOf<android.net.Uri?>(null) }
 val LocalNav = staticCompositionLocalOf { Nav() }

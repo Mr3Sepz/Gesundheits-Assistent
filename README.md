@@ -46,6 +46,7 @@ Auto liefert allgemeine Orientierungswerte für Erwachsene und keine Diagnose od
 Quellen für die Offline-Tabelle in Labs.kt (Dezember 2026)
 
 - MedlinePlus [Laborübersicht](https://medlineplus.gov/ency/article/003468.htm), [Gamma-GT](https://medlineplus.gov/ency/article/003458.htm), [Amylase](https://medlineplus.gov/ency/article/003464.htm), [Bilirubin](https://medlineplus.gov/ency/article/003479.htm), [Ferritin](https://medlineplus.gov/ency/article/003490.htm)
+- MedlinePlus [Transferrinsättigung](https://medlineplus.gov/ency/article/003488.htm), [IgG](https://medlineplus.gov/ency/article/003544.htm), [Folat](https://medlineplus.gov/ency/article/003686.htm), [Glukose](https://medlineplus.gov/ency/article/003482.htm), [Triglyceride](https://medlineplus.gov/ency/article/003493.htm)
 - MedlinePlus [Blutfette](https://medlineplus.gov/cholesterollevelswhatyouneedtoknow.html), [Vitamin B12](https://medlineplus.gov/ency/article/003705.htm), NIH [Vitamin D](https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/)
 
 Bei neuen Plänen sind Erinnerungen und tägliche Bestätigungen optional. Die vier Uhrzeiten des Schemas stehen in den Einstellungen. Beim alten Health-Assistant-Import werden zusammengehörige bestätigte Einträge zu bearbeitbaren Zeiträumen verdichtet. Die Originaldatei bitte separat aufbewahren.

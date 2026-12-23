@@ -230,7 +230,10 @@ fun PlanForm(s: AppState, p0: MedPlan?) {
         val ts = if (scheme.isNotEmpty()) s.config.hours.zip(scheme).filter { it.second>0 } else times.map { it.first to (Med.fraction(it.second) ?: return null) }; if (p.mode == Med.EVERY_HOURS) { if (am == null || hours.toIntOrNull() !in 1..168) return null } else if (ts.isEmpty() && (p.alert || p.track)) return null
         val l = if (limit == 0) null else parseNumber(lim)?.takeIf { it >= 1 } ?: return null
         return p.copy(scheme = scheme, name = p.name.trim(), dose = d, everyHours = h, amount = am ?: 1.0, times = if (ts.isEmpty()) p.times else ts, limitDays = if (limit == 1) l!!.toInt() else null, limitDoses = if (limit == 2) l else null) }
-    val schedule = p0 != null && build()?.let { it.copy(note = p0.note, end = p0.end) != p0 } == true
+    val schedule = p0 != null && build()?.let {
+        it.dose != p0.dose || it.unit != p0.unit || it.times != p0.times || it.mode != p0.mode ||
+            it.everyHours != p0.everyHours || it.amount != p0.amount || it.scheme != p0.scheme
+    } == true
     fun save(split: Boolean?) { tried = true; val n = build() ?: return
         if (p0 != null && schedule && split == null && p0.start < now && Med.active(p0,now)) { ask = "change"; return }
         if (split == true) { Store.savePlan(n.copy(id = 0, start = changeAt), p0!!.copy(end = changeAt.minusMinutes(1))) } else Store.savePlan(n); nav.back() }

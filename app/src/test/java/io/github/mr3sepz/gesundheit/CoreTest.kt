@@ -85,7 +85,7 @@ class CoreTest {
     }
 
     @Test fun medication() {
-        val p = MedPlan(1, "A", 5.0, start = LocalDateTime.of(2030, 1, 9, 12, 0), times = listOf(LocalTime.of(8, 0) to 1.0, LocalTime.of(20, 0) to 0.5))
+        val p = MedPlan(1, "A", 5.0, track=true, alert=true, start = LocalDateTime.of(2030, 1, 9, 12, 0), times = listOf(LocalTime.of(8, 0) to 1.0, LocalTime.of(20, 0) to 0.5))
         val m = Med.missing(listOf(p), emptyList(), now, 2); assertEquals(listOf("2030-01-09T20:00", "2030-01-10T08:00", "2030-01-10T20:00", "2030-01-11T08:00", "2030-01-11T20:00"), m.map { it.at.toString() })
         assertTrue(Med.missing(listOf(p), m, now, 2).isEmpty())
         assertEquals(3, Med.doses(p.copy(limitDoses = 2.5), p.start, now.plusYears(1)).size)
@@ -205,6 +205,20 @@ class CoreTest {
         }
         val old = MedPlan.fromJson(Json.obj(Json.write(p.toJson() - "track" - "alert" - "scheme")))
         assertTrue(old.track && old.alert && old.scheme.isEmpty())
+    }
+
+    @Test fun monthOfDoses() {
+        val records = (1..31).map { day ->
+            LegacyRow(day.toLong(),LocalDateTime.of(2031,1,day,8,0).toString(),T.MED,"Test",
+                listOf(2.0,0.5,null,0.0,null,null),"mg",null,null,"4",null,emptyList())
+        }
+        val result = Legacy.convert(records,now.plusYears(2),false)
+        val p = result.plans.single()
+        assertEquals(1,p.start.dayOfMonth)
+        assertEquals(31,p.end!!.dayOfMonth)
+        assertTrue(result.entries.isEmpty())
+        assertFalse(p.track || p.alert)
+        assertEquals(0.5,p.times.single().second,0.0)
     }
 
     @Test fun laboratory() {

@@ -96,7 +96,7 @@ object Store {
         val old = flow.value.config; val c = f(old); putConfig(c)
         if (c.hours != old.hours) {
             flow.value.plans.filter { it.scheme.isNotEmpty() }.forEach { p ->
-                val updated = Med.withTimes(p,c.hours)
+                val updated = Med.withTimes(p,c.hours).copy(skipThrough=LocalDateTime.now())
                 putPlan(updated)
                 val future = flow.value.entries.filter { it.pending && it.attrs["plan"] == p.id.toString() && it.at > LocalDateTime.now() }
                 write(emptyList(), future.mapTo(HashSet()) { it.id })

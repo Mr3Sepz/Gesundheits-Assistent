@@ -27,7 +27,7 @@ object Legacy {
                     val plan = plans.firstOrNull { it.name.equals(r.desc, true) && it.start <= at && (it.end == null || it.end >= at) }
                     out += Entry(type = T.MED, at = at, v1 = v[0], v2 = v[1] ?: 1.0, note = note, source = src, attrs = buildMap {
                         put("name", r.desc.orEmpty()); put("unit", unit(r.cond)); put("status", if (a == 6) Med.SKIPPED else if (open) Med.SCHEDULED else Med.TAKEN)
-                        if (plan != null && a != 3) { put("plan", plan.id.toString()); put("slot", at.toString()) } }) }
+                        if (plan != null) { put("plan", plan.id.toString()); put("slot", at.toString()) } }) }
                 T.PRESS -> if (v[0] == null || v[1] == null) skipped++ else out += Entry(type = T.PRESS, at = at, v1 = v[0], v2 = v[1], v3 = v[2]?.takeIf { it > 0 }, note = note, source = src,
                     attrs = mapOf("arm" to if (v[3] == 1.0) "R" else "L", "cond" to (r.cond?.ifEmpty { null } ?: "RECOMMENDED"), "rhythm" to (r.importance ?: 0).coerceIn(0, 2).toString()))
                 T.STOOL, T.URINE, T.NOTE -> out += Entry(type = r.type, at = at, v1 = v[0], v2 = v[1], note = note, source = src)
@@ -56,11 +56,18 @@ object Legacy {
                 val base = original ?: MedPlan(name = first.attrs["name"].orEmpty().ifBlank { "Unbenannt" }, start = first.at, times = emptyList())
                 val start = if (index == 0) base.start else first.at
                 val next = runs.getOrNull(index+1)?.first()?.at
-                val end = if (next != null) maxOf(start, next.minusMinutes(1)) else if (original != null) base.end else group.last().at
+                val end = if (next != null) {
+                    val boundary = if (original == null) group.last().at else next.minusMinutes(1)
+                    maxOf(start, boundary)
+                } else if (original != null) base.end else group.last().at
                 val notes = (listOf(base.note) + group.map { it.note }).filter { it.isNotBlank() }.distinct()
+                val observed = group.map { it.at.toLocalTime() to (it.v2 ?: 1.0) }.distinct()
+                // Nur eindeutige Uhrzeiten übernehmen, keine tägliche Erinnerung aus Einzelwerten ableiten.
+                val times = if (original == null && observed.size <= 4 && observed.distinctBy { it.first }.size == observed.size)
+                    observed.sortedBy { it.first } else base.times
                 periods += base.copy(id = if (index == 0 && original != null) base.id else id++, start = start, end = end,
                     dose = first.v1?.takeIf { it > 0 } ?: base.dose, unit = first.attrs["unit"].orEmpty().ifEmpty { base.unit },
-                    note = notes.joinToString("\n"), track = false, alert = false, skipThrough = now)
+                    times = times, note = notes.joinToString("\n"), track = false, alert = false, skipThrough = now)
             }
         }
         // Nur ausdrücklich gewünschte unbestätigte Termine bleiben Einzelbuchungen.

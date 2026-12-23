@@ -10,9 +10,9 @@ data class MedPlan(
     val mode: Int = Med.DAILY, val everyHours: Int = 8, val amount: Double = 1.0,
     val times: List<Pair<LocalTime, Double>> = listOf(LocalTime.of(8, 0) to 1.0),
     val limitDays: Int? = null, val limitDoses: Double? = null,
-    // Beim Altimport übersprungene Termine auch nach einem Neustart nicht nachtragen.
-    val track: Boolean = true, val alert: Boolean = true,
+    val track: Boolean = false, val alert: Boolean = false,
     val scheme: List<Double> = emptyList(),
+    // Beim Altimport übersprungene Termine auch nach einem Neustart nicht nachtragen.
     val skipThrough: LocalDateTime? = null,
 ) {
     fun label() = name + if (dose > 0) " ${fmtShort(dose)} $unit" else ""
@@ -91,7 +91,7 @@ object Med {
     // Erinnerungen ohne Protokoll existieren nur im Arbeitsspeicher.
     fun notices(plans: List<MedPlan>, entries: List<Entry>, now: LocalDateTime): List<Entry> {
         val enabled = plans.filter { it.alert }.associateBy { it.id }
-        val pending = entries.filter { e -> e.pending && (e.attrs["plan"]?.toLongOrNull()?.let { enabled[it]?.track == true } ?: true) }
+        val pending = entries.filter { e -> e.pending && (e.attrs["plan"]?.toLongOrNull()?.let { enabled[it]?.track == true } ?: (e.source != "Health Assistant")) }
         return pending + enabled.values.filterNot { it.track }.flatMap { p ->
             doses(p, now.minusDays(1), now.plusDays(1)).filter { p.skipThrough == null || it.at > p.skipThrough }.map { d ->
                 Entry(-p.id, T.MED, d.at, p.dose, d.amount, attrs = mapOf("name" to p.name, "unit" to p.unit))

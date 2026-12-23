@@ -31,6 +31,13 @@ fun SettingsPage(s: AppState) {
             Toggle("24-Stunden-Wert nach Zeit gewichten", c.rules.weighted24h, "Sinnvoll, wenn tagsüber viel öfter gemessen wird als nachts. Aus: einfacher Durchschnitt aller Messungen.") { x -> set { it.copy(rules = it.rules.copy(weighted24h = x)) } }
             Small("Änderungen berechnen alle vorhandenen Durchschnitte neu.") }
         Panel("Medikamente") {
+            Small("Uhrzeiten für das Einnahmeschema")
+            Med.periods.forEachIndexed { i, label ->
+                TimeField(label, c.hours[i], { t ->
+                    if (t !in c.hours) set { cfg -> cfg.copy(hours = cfg.hours.toMutableList().apply { this[i] = t }) }
+                }, Modifier.fillMaxWidth())
+            }
+            Small("Bitte vier unterschiedliche Uhrzeiten wählen.")
             Toggle("An Einnahmen erinnern", c.remind) { x -> set { it.copy(remind = x) } }
             if (c.remind) { Choice("Nachfragen, wenn nicht bestätigt", listOf(0 to "Nie", 10 to "Nach 10 Minuten", 30 to "Nach 30 Minuten", 60 to "Nach 1 Stunde", 120 to "Nach 2 Stunden"), c.recheckMin, { x -> set { it.copy(recheckMin = x) } }); if (c.recheckMin > 0) Choice("Danach wiederholen", listOf(0 to "Nicht wiederholen", 30 to "Alle 30 Minuten", 60 to "Jede Stunde", 180 to "Alle 3 Stunden"), c.repeatMin, { x -> set { it.copy(repeatMin = x) } }) }
             Choice("Verpasste Einnahmen nachtragen", listOf(0 to "Nur heute", 1 to "Seit gestern", 3 to "Letzte 3 Tage", 7 to "Letzte 7 Tage"), c.daysBack, { x -> set { it.copy(daysBack = x) } })
@@ -92,7 +99,7 @@ fun HelpPage() { val nav = LocalNav.current
         "Durchschnitte beim Blutdruck" to "Aus den Einzelmessungen berechnet die App je Tag einen Tages-, Nacht- und 24-Stunden-Durchschnitt, sobald es mindestens zwei Messungen am Tag und in der Nacht gibt. Die Nacht zählt zu dem Tag, an dessen Abend sie beginnt. Für ein aussagekräftiges Profil gelten 20 Werte am Tag und 7 in der Nacht; darunter steht „wenig Daten“. Von Hand eingetragene Durchschnitte haben Vorrang.",
         "Daten vom Messgerät holen" to "Exportiere die Tabelle in der App des Geräts. Teile sie direkt mit dieser App oder öffne sie hier unter Daten → Tabelle importieren. Schon vorhandene Messungen werden erkannt und nicht doppelt angelegt.",
         "Diagramme" to "Unter „Auswertung“ wählst du Bereich, Werte und Zeitraum. Mit zwei Fingern vergrößerst du, mit einem verschiebst du, doppeltes Tippen setzt zurück. Antippen zeigt den genauen Wert. Diagramm und Tabelle lassen sich teilen.",
-        "Medikamente" to "Ein Plan legt die Einnahmen im Tagebuch an und erinnert dich. In der Meldung bestätigst du mit „Genommen“ oder „Ausgelassen“. Ändert sich die Dosis, bearbeitest du den Plan und wählst „Ab jetzt“.",
+        "Medikamente" to "Ein Plan dokumentiert den Einnahmezeitraum. Erinnerung und Einzelprotokoll sind je Medikament optional. Bei einer Änderung kannst du korrigieren oder einen neuen Zeitraum beginnen.",
         "Impfungen" to "Übertrag die Angaben aus deinem Impfausweis. Bei Kombinationsimpfungen wählst du alle Krankheiten auf einmal. Wo es eine allgemeine Regel gibt, schlägt die App den nächsten Termin vor; du kannst ihn ändern. Der Vergleich mit den STIKO-Empfehlungen zeigt nur, wozu ein Eintrag fehlt.",
         "Sichern" to "Unter „Daten“ speicherst du alles in eine Datei oder wählst einen Ordner für automatische Sicherungen. Ohne Sicherung sind die Werte weg, wenn das Handy verloren geht.",
         "Alte App" to "Erstell in „Health Assistant“ eine Sicherung und wähle sie unter Daten → Alte App übernehmen.").forEach { (t, x) -> Panel(t) { Text(x) } } } }

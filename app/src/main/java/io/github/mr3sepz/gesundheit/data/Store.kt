@@ -94,6 +94,16 @@ object Store {
     fun config(f: (Config) -> Config) = launch { configNow(f) }
     suspend fun configNow(f: (Config) -> Config) = withContext(io) {
         val old = flow.value.config; val c = f(old); putConfig(c)
+        if (c.hours != old.hours) {
+            flow.value.plans.filter { it.scheme.isNotEmpty() }.forEach { p ->
+                val updated = Med.withTimes(p,c.hours)
+                putPlan(updated)
+                val future = flow.value.entries.filter { it.pending && it.attrs["plan"] == p.id.toString() && it.at > LocalDateTime.now() }
+                write(emptyList(), future.mapTo(HashSet()) { it.id })
+            }
+            fillSchedule()
+            Reminders.schedule(app)
+        }
         if (c.rules != old.rules) recalcAll()
         if (c.remind != old.remind || c.remindVac != old.remindVac || c.recheckMin != old.recheckMin || c.repeatMin != old.repeatMin || c.daysBack != old.daysBack) { fillSchedule(); Reminders.schedule(app) }
     }
@@ -104,10 +114,21 @@ object Store {
     }
 
     // Medikamente
-    fun savePlan(p: MedPlan) = launch {
+    fun savePlan(p: MedPlan, previous: MedPlan? = null) = launch {
+        val before = flow.value
+        val d = db.writableDatabase
+        d.beginTransaction()
+        try {
+            previous?.let { replan(putPlan(it)) }
+            replan(putPlan(p))
+            d.setTransactionSuccessful()
+        } catch (x: Exception) { flow.value = before; throw x }
+        finally { d.endTransaction(); Reminders.schedule(app) }
+    }
+    private fun putPlan(p: MedPlan): Long {
         val v = ContentValues().apply { put("json", Json.write(p.toJson())) }; val d = db.writableDatabase
         val id = if (p.id == 0L) d.insertOrThrow("plan", null, v) else { d.update("plan", v, "id=?", arrayOf(p.id.toString())); p.id }
-        flow.value = flow.value.copy(plans = flow.value.plans.filter { it.id != id } + p.copy(id = id)); replan(id)
+        flow.value = flow.value.copy(plans = flow.value.plans.filter { it.id != id } + p.copy(id = id)); return id
     }
     fun deletePlan(id: Long) = launch { db.writableDatabase.delete("plan", "id=?", arrayOf(id.toString())); flow.value = flow.value.copy(plans = flow.value.plans.filter { it.id != id }); replan(id) }
     private fun replan(id: Long) { write(emptyList(), flow.value.entries.filter { it.pending && it.attrs["plan"] == id.toString() }.mapTo(HashSet()) { it.id }); fillSchedule(); Reminders.schedule(app) }

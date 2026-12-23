@@ -46,11 +46,11 @@ fun DataPage(s: AppState) {
         AlertDialog(
             onDismissRequest = { oldFile = null },
             title = { Text("Offene Einnahmen übernehmen?") },
-            text = { Text("Du kannst bisher fällige, unbestätigte Medikamenteneinnahmen überspringen. Als „Genommen“ oder „Ausgelassen“ markierte Einnahmen, Medikamentenpläne und künftige Termine bleiben erhalten.") },
+            text = { Text("Die App fasst bisherige Einnahmen zu bearbeitbaren Zeiträumen zusammen. Lücken und ausgelassene Termine unterbrechen den Zeitraum nicht. Ohne Plan zählt die erste bis letzte bestätigte Einnahme. Offene Termine kannst du zusätzlich einzeln ins Tagebuch übernehmen. Erinnerungen sind zunächst aus.") },
             confirmButton = {
                 Column(Modifier.fillMaxWidth()) {
                     Btn("Offene Einnahmen überspringen", { startImport(false) }, Modifier.fillMaxWidth(), primary = true)
-                    Btn("Alles übernehmen", { startImport(true) }, Modifier.fillMaxWidth())
+                    Btn("Offene zusätzlich übernehmen", { startImport(true) }, Modifier.fillMaxWidth())
                     TextButton({ oldFile = null }) { Text("Abbrechen") }
                 }
             }

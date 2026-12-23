@@ -8,6 +8,8 @@ enum class Look(val title: String) { MATERIAL("Material You"), CLASSIC("Classic 
 
 /** Sämtliche Einstellungen; werden als ein JSON-Text gespeichert und mitgesichert. */
 data class Config(
+    val hours: List<LocalTime> = Med.defaults, val planSort: Int = 5,
+    val labDefaults: Map<String,String> = emptyMap(),
     val look: Look = Look.MATERIAL, val dark: Int = 0, val dynamic: Boolean = true,
     val units: Map<String, Int> = emptyMap(), val person: Person = Person(), val rules: BpRules = BpRules(),
     val targets: List<Goal> = emptyList(), val profiles: List<ImportProfile> = emptyList(), val customs: List<Metric> = emptyList(),
@@ -18,6 +20,7 @@ data class Config(
     fun unit(id: String) = units[id] ?: 0
 
     fun toJson(): Map<String, Any?> = mapOf(
+        "hours" to hours.map { it.toString() }, "planSort" to planSort, "labs" to labDefaults,
         "look" to look.name, "dark" to dark, "dynamic" to dynamic, "units" to units,
         "person" to person.run { mapOf("birth" to birth?.toString(), "male" to male, "lowerLimits" to lowerLimits, "diabetes1" to diabetes1, "diabetes2" to diabetes2, "everHighGlucose" to everHighGlucose, "cardio" to cardio,
             "kidney" to kidney, "organ" to organ, "bpTreatment" to bpTreatment, "lipidTreatment" to lipidTreatment, "arrhythmia" to arrhythmia, "atrialFib" to atrialFib, "famCardio" to famCardio,
@@ -37,6 +40,8 @@ data class Config(
             fun list(k: String) = j[k] as? List<Map<String, Any?>> ?: emptyList()
             val p = map("person"); val r = map("rules")
             return Config(
+                hours = (j["hours"] as? List<String>)?.map { LocalTime.parse(it) }?.takeIf { it.size == 4 } ?: Med.defaults,
+                planSort = i("planSort",5), labDefaults = map("labs").mapValues { it.value.toString() },
                 look = Look.entries.firstOrNull { it.name == j["look"] } ?: d.look, dark = i("dark", 0), dynamic = b("dynamic", true),
                 units = map("units").mapValues { (it.value as Double).toInt() },
                 person = Person((p["birth"] as? String)?.let { LocalDate.parse(it) }, b("male", true, p), b("lowerLimits", false, p), b("diabetes1", false, p), b("diabetes2", false, p), b("everHighGlucose", false, p), b("cardio", false, p),

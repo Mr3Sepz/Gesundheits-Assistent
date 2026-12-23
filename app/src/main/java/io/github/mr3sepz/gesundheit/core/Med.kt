@@ -11,17 +11,21 @@ data class MedPlan(
     val times: List<Pair<LocalTime, Double>> = listOf(LocalTime.of(8, 0) to 1.0),
     val limitDays: Int? = null, val limitDoses: Double? = null,
     // Beim Altimport übersprungene Termine auch nach einem Neustart nicht nachtragen.
+    val track: Boolean = true, val alert: Boolean = true,
+    val scheme: List<Double> = emptyList(),
     val skipThrough: LocalDateTime? = null,
 ) {
     fun label() = name + if (dose > 0) " ${fmtShort(dose)} $unit" else ""
     fun toJson(): Map<String, Any?> = mapOf("id" to id, "name" to name, "dose" to dose, "unit" to unit, "note" to note, "start" to start.toString(), "end" to end?.toString(),
-        "mode" to mode, "hours" to everyHours, "amount" to amount, "times" to times.map { mapOf("t" to it.first.toString(), "n" to it.second) }, "days" to limitDays, "doses" to limitDoses, "skipThrough" to skipThrough?.toString())
+        "mode" to mode, "hours" to everyHours, "amount" to amount, "times" to times.map { mapOf("t" to it.first.toString(), "n" to it.second) }, "days" to limitDays, "doses" to limitDoses, "track" to track, "alert" to alert, "scheme" to scheme, "skipThrough" to skipThrough?.toString())
     companion object {
         @Suppress("UNCHECKED_CAST")
         fun fromJson(j: Map<String, Any?>) = MedPlan((j["id"] as? Double)?.toLong() ?: 0, j["name"] as String, j["dose"] as? Double ?: 0.0, j["unit"] as? String ?: "", j["note"] as? String ?: "",
             LocalDateTime.parse(j["start"] as String), (j["end"] as? String)?.let { LocalDateTime.parse(it) }, (j["mode"] as? Double)?.toInt() ?: 0, (j["hours"] as? Double)?.toInt() ?: 8,
             j["amount"] as? Double ?: 1.0, (j["times"] as? List<Map<String, Any?>>).orEmpty().map { LocalTime.parse(it["t"] as String) to (it["n"] as? Double ?: 1.0) },
             (j["days"] as? Double)?.toInt(), j["doses"] as? Double,
+            j["track"] as? Boolean ?: true, j["alert"] as? Boolean ?: true,
+            (j["scheme"] as? List<*>)?.filterIsInstance<Double>()?.takeIf { it.size == 4 }.orEmpty(),
             (j["skipThrough"] as? String)?.let { LocalDateTime.parse(it) })
     }
 }
@@ -62,14 +66,49 @@ object Med {
     fun missing(plans: List<MedPlan>, entries: List<Entry>, now: LocalDateTime, daysBack: Int): List<Entry> {
         val have = entries.filter { it.type == T.MED }.mapNotNullTo(HashSet()) { e -> e.attrs["plan"]?.let { it to e.attrs["slot"] } }
         val to = now.toLocalDate().plusDays(1).atTime(23, 59)
-        return plans.flatMap { p -> doses(p, now.minusDays(daysBack.toLong()).toLocalDate().atStartOfDay(), to)
+        return plans.filter { it.track }.flatMap { p -> doses(p, now.minusDays(daysBack.toLong()).toLocalDate().atStartOfDay(), to)
             .filter { p.skipThrough == null || it.at > p.skipThrough }
             .filter { (p.id.toString() to it.at.toString()) !in have }
             .map { Entry(type = T.MED, at = it.at, v1 = p.dose, v2 = it.amount, attrs = mapOf("name" to p.name, "unit" to p.unit, "status" to SCHEDULED, "plan" to p.id.toString(), "slot" to it.at.toString())) } }
     }
 
-    fun active(p: MedPlan, now: LocalDateTime) = p.start.toLocalDate() <= now.toLocalDate() && doses(p, now, now.plusDays(3)).isNotEmpty() || p.start > now && (p.end == null || p.end > now)
+    val defaults = listOf(8, 12, 18, 22).map { LocalTime.of(it, 0) }
+    val periods = listOf("Morgens", "Mittags", "Abends", "Nachts")
+    fun withTimes(p: MedPlan, hours: List<LocalTime>) = if (p.scheme.size != 4) p else
+        p.copy(times = hours.zip(p.scheme).filter { it.second > 0 })
+    fun portion(n: Double) = when(n) { 0.25 -> "¼"; 0.5 -> "½"; 0.75 -> "¾"; else -> fmtShort(n) }
+    fun compact(p: MedPlan): String {
+        if (p.mode == EVERY_HOURS) return "${portion(p.amount)} alle ${p.everyHours} h"
+        val prefix = if (p.mode == EVERY_2_DAYS) "Alle 2 Tage · " else ""
+        return prefix + when {
+            p.scheme.isNotEmpty() -> p.scheme.joinToString("–") { portion(it) }
+            p.times.isEmpty() -> "Keine Zeitangabe"
+            p.times.all { it.second == 1.0 && it.first.minute == 0 } -> p.times.joinToString(" · ") { it.first.hour.toString() } + " Uhr"
+            else -> p.times.joinToString(" · ") { (t,n) -> if (n == 1.0) "$t" else "${portion(n)} × $t" }
+        }
+    }
 
+    // Erinnerungen ohne Protokoll existieren nur im Arbeitsspeicher.
+    fun notices(plans: List<MedPlan>, entries: List<Entry>, now: LocalDateTime): List<Entry> {
+        val enabled = plans.filter { it.alert }.associateBy { it.id }
+        val pending = entries.filter { e -> e.pending && (e.attrs["plan"]?.toLongOrNull()?.let { enabled[it]?.track == true } ?: true) }
+        return pending + enabled.values.filterNot { it.track }.flatMap { p ->
+            doses(p, now.minusDays(1), now.plusDays(1)).filter { p.skipThrough == null || it.at > p.skipThrough }.map { d ->
+                Entry(-p.id, T.MED, d.at, p.dose, d.amount, attrs = mapOf("name" to p.name, "unit" to p.unit))
+            }
+        }
+    }
+
+    fun finish(p: MedPlan): LocalDateTime? {
+        val end = listOfNotNull(p.end, p.limitDays?.let { p.start.plusDays(it.toLong()).minusMinutes(1) }).minOrNull()
+        val limit = p.limitDoses ?: return end
+        val amounts = if (p.mode == EVERY_HOURS) listOf(p.amount) else p.times.map { it.second }
+        if (amounts.isEmpty() || amounts.any { it <= 0 }) return end
+        val days = (limit / amounts.sum() + 2) * when(p.mode) { EVERY_HOURS -> p.everyHours / 24.0; EVERY_2_DAYS -> 2.0; else -> 1.0 }
+        if (days > 36525) return end
+        return doses(p, p.start, p.start.plusDays(days.toLong()+2)).lastOrNull()?.at ?: p.start
+    }
+    fun active(p: MedPlan, now: LocalDateTime) = p.start <= now && (finish(p)?.let { it >= now } ?: true)
     fun describe(e: Entry): String {
         val d = e.v1?.takeIf { it > 0 }?.let { " ${fmtShort(it)} ${e.attrs["unit"] ?: ""}" } ?: ""
         val s = when (e.attrs["status"]) { SCHEDULED -> "geplant"; SKIPPED -> "ausgelassen"; else -> "genommen" }

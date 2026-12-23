@@ -25,9 +25,9 @@ object Reminders {
     fun schedule(c: Context) {
         val s = Store.state.value; val now = LocalDateTime.now(); val cfg = s.config
         var next = now.toLocalDate().plusDays(1).atTime(0, 5)
-        if (cfg.remind) for (e in s.entries) { if (!e.pending) continue
+        if (cfg.remind) for (e in Med.notices(s.plans, s.entries, now)) {
             if (e.at > now) next = minOf(next, e.at)
-            else if (cfg.recheckMin > 0 && e.at > now.minusDays(1)) { var t = e.at.plusMinutes(cfg.recheckMin.toLong()); if (cfg.repeatMin > 0) while (t <= now) t = t.plusMinutes(cfg.repeatMin.toLong()); if (t > now) next = minOf(next, t) } }
+            else if (e.pending && cfg.recheckMin > 0 && e.at > now.minusDays(1)) { var t = e.at.plusMinutes(cfg.recheckMin.toLong()); if (cfg.repeatMin > 0) while (t <= now) t = t.plusMinutes(cfg.repeatMin.toLong()); if (t > now) next = minOf(next, t) } }
         if (cfg.remindVac) Vaccines.notices(s.entries).forEach { (t, _) -> if (t > now) next = minOf(next, t) }
         val am = c.getSystemService(AlarmManager::class.java); val at = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         val pi = PendingIntent.getBroadcast(c, 1, Intent(c, AlarmReceiver::class.java), flags())
@@ -43,9 +43,9 @@ object Reminders {
         if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         if (s.config.remindVac) Vaccines.notices(s.entries).filter { it.first > last && it.first <= now }.distinctBy { it.second }.forEach { (_, n) -> postVaccine(c, n) }
         if (!s.config.remind) return
-        val open = s.entries.filter { it.pending && it.at <= now && it.at > now.minusDays(1) }
+        val open = Med.notices(s.plans, s.entries, now).filter { it.at <= now && it.at > now.minusDays(1) }
         open.filter { it.at > last }.forEach { post(c, it, DUE, "Zeit für dein Medikament") }
-        if (s.config.recheckMin > 0) open.filter { it.at <= last && askAgain(it.at, last, now, s.config) }.forEach { post(c, it, LATE, "Noch nicht bestätigt") }
+        if (s.config.recheckMin > 0) open.filter { it.pending && it.at <= last && askAgain(it.at, last, now, s.config) }.forEach { post(c, it, LATE, "Noch nicht bestätigt") }
     }
     private fun postVaccine(c: Context, v: Vaccines.Next) {
         val pub = Notification.Builder(c, VAC).setSmallIcon(R.drawable.ic_notify).setContentTitle("Erinnerung").build()
@@ -62,7 +62,7 @@ object Reminders {
         val pub = Notification.Builder(c, ch).setSmallIcon(R.drawable.ic_notify).setContentTitle("Erinnerung").build()
         val n = Notification.Builder(c, ch).setSmallIcon(R.drawable.ic_notify).setContentTitle(title).setContentText(text).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(pub)
             .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), flags()))
-            .addAction(Notification.Action.Builder(null, "Genommen", act(Med.TAKEN, 1)).build()).addAction(Notification.Action.Builder(null, "Ausgelassen", act(Med.SKIPPED, 2)).build()).build()
+            .apply { if (e.pending) addAction(Notification.Action.Builder(null, "Genommen", act(Med.TAKEN, 1)).build()).addAction(Notification.Action.Builder(null, "Ausgelassen", act(Med.SKIPPED, 2)).build()) }.build()
         c.getSystemService(NotificationManager::class.java).notify(e.id.toInt(), n)
     }
 }

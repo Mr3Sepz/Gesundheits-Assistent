@@ -2,6 +2,8 @@
 package io.github.mr3sepz.gesundheit.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -21,7 +23,7 @@ fun NewEntry(s: AppState) {
     Page("Neuer Eintrag", nav::back) {
         Panel("Blutdruck") { metric(T.PRESS, Icons.Default.Favorite); metric(T.PRESS_DAY, Icons.Default.LightMode); metric(T.PRESS_NIGHT, Icons.Default.DarkMode); metric(T.PRESS_24H, Icons.Default.Schedule) }
         Panel("Laborwerte") { row("Blutfette (Lipide)", "LDL, HDL, Triglyceride, Gesamtcholesterin, Lp(a), ApoB", Icons.Default.WaterDrop, Screen.Panel(Cat.LIPID)); row("Vitamine", "Vitamin D, B12 und weitere", Icons.Default.Science, Screen.Panel(Cat.VITAMIN)); metric(T.GLUC, Icons.Default.Bloodtype); metric(T.GLUC2H, Icons.Default.Bloodtype) }
-        Panel("Medikamente") { row("Medikament genommen", "Einzelne Einnahme eintragen", Icons.Default.Medication, Screen.Edit(T.MED)); row("Medikamentenplan", "Regelmäßige Einnahme mit Erinnerung", Icons.Default.Alarm, Screen.Plans) }
+        Panel("Medikamente") { row("Medikament genommen", "Einzelne Einnahme eintragen", Icons.Default.Medication, Screen.Edit(T.MED)); row("Medikamentenplan", "Einnahmezeiträume und optionale Erinnerungen", Icons.Default.Alarm, Screen.Plans) }
         Panel("Impfungen") { row("Impfung eintragen", "Impfstoff, Charge und nächster Termin", Icons.Default.Vaccines, Screen.Shot()); row("Impfübersicht", "Schutz, Termine und STIKO-Empfehlungen", Icons.Default.VerifiedUser, Screen.Vaccines) }
         Panel("Körper") { metric(T.WEIGHT, Icons.Default.MonitorWeight); metric(T.WAIST, Icons.Default.Straighten); metric(T.HEIGHT, Icons.Default.Height); metric(T.TEMP, Icons.Default.Thermostat); metric(T.FAT, Icons.Default.Percent); metric(T.WATER, Icons.Default.Percent) }
         Panel("Alltag") { metric(T.PHYSACT, Icons.Default.DirectionsRun2); metric(T.SMOK, Icons.Default.SmokingRooms); if (s.config.stool) { metric(T.STOOL, Icons.Default.Wc); metric(T.URINE, Icons.Default.Wc) }; metric(T.NOTE, Icons.Default.EditNote) }
@@ -132,34 +134,100 @@ fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
 
 @Composable
 fun PlansPage(s: AppState) {
-    val nav = LocalNav.current; val now = LocalDateTime.now(); val (on, off) = s.plans.sortedBy { it.name.lowercase() }.partition { Med.active(it, now) }
-    Page("Medikamentenplan", nav::back, bottom = { Btn("Neues Medikament", { nav.go(Screen.Plan(null)) }, primary = true, icon = Icons.Default.Add) }) {
-        if (s.plans.isEmpty()) Text("Noch kein Plan. Leg ein Medikament an, dann erscheinen die Einnahmen im Tagebuch und du wirst erinnert.")
-        if (!s.config.remind && on.isNotEmpty()) Text("Erinnerungen sind in den Einstellungen ausgeschaltet.", color = MaterialTheme.colorScheme.error)
-        on.forEach { p -> Panel(p.label(), onClick = { nav.go(Screen.Plan(p)) }) { Text(Med.planText(p)); Small("Seit ${p.start.format(dDate)}" + (p.end?.let { ", bis ${it.format(dDate)}" } ?: "")); if (p.note.isNotEmpty()) Small(p.note) } }
-        if (off.isNotEmpty()) { Text("Beendet", style = MaterialTheme.typography.titleMedium); off.forEach { p -> Panel(p.label(), onClick = { nav.go(Screen.Plan(p)) }) { Text(Med.planText(p)); Small("${p.start.format(dDate)} bis ${p.end?.format(dDate) ?: "Ende der Packung"}") } } }
+    val nav = LocalNav.current
+    val now = LocalDateTime.now()
+    var search by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    val filtered = s.plans.filter { it.name.contains(query.trim(), true) }.sortedBy { it.name.lowercase() }
+    val future = filtered.filter { it.start > now }
+    val (on, off) = filtered.filter { it.start <= now }.partition { Med.active(it,now) }
+    val sort = s.config.planSort
+    val sorted = when(sort/2) {
+        1 -> off.sortedBy { it.start }
+        2 -> off.sortedBy { Med.finish(it) }
+        else -> off
+    }.let { if (sort%2 == 1) it.reversed() else it }
+    Page("Medikamentenplan", nav::back, actions = {
+        IconButton({ search = !search; query = "" }) { Icon(if (search) Icons.Default.Close else Icons.Default.Search, "Suche") }
+    }, bottom = { Btn("Medikament", { nav.go(Screen.Plan(null)) }, primary = true, icon = Icons.Default.Add) }) {
+        if (search) Field("Medikament suchen", query, { query = it })
+        if (filtered.isEmpty()) Text(if (query.isBlank()) "Noch kein Plan." else "Keine Treffer")
+        if (on.isNotEmpty()) {
+            Text("Aktiv (${on.size})", style = MaterialTheme.typography.titleLarge)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+                listOf("Medikament", "Stärke", "Einnahme").forEachIndexed { i,t -> Text(t, Modifier.weight(if (i==1) .7f else 1.15f), style = MaterialTheme.typography.labelMedium) }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                on.forEach { p ->
+                    Surface(onClick = { nav.go(Screen.Plan(p)) }, shape = MaterialTheme.shapes.medium,
+                        color = Color(0xFFDDF4D3), contentColor = Color(0xFF103B1D)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            listOf(p.name, if (p.dose>0) "${fmtShort(p.dose)} ${p.unit}" else "–", Med.compact(p)).forEachIndexed { i,t ->
+                                Text(t, Modifier.weight(if (i==1) .7f else 1.15f).padding(end = 3.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+            if (on.any { it.scheme.isNotEmpty() }) Small("Schema: morgens – mittags – abends – nachts")
+            if (!s.config.remind && on.any { it.alert }) Small("Erinnerungen sind in den Einstellungen ausgeschaltet.")
+        }
+        if (future.isNotEmpty()) Text("Geplant", style = MaterialTheme.typography.titleMedium)
+        future.forEach { p -> Panel(p.label(), onClick = { nav.go(Screen.Plan(p)) }) { Small("Ab ${p.start.format(dDate)} · ${Med.compact(p)}") } }
+        if (off.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Beendet (${off.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                Choice("Sortierung", listOf("Name ↑","Name ↓","Beginn ↑","Beginn ↓","Enddatum ↑","Enddatum ↓").mapIndexed { i,t -> i to t }, sort, { n -> Store.config { it.copy(planSort=n) } }, Modifier.weight(1.1f))
+            }
+            sorted.forEach { p ->
+                Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.Plan(p)) }.padding(vertical = 8.dp)) {
+                    Text(p.label(), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                    Small("${p.start.format(dDate)} – ${Med.finish(p)?.format(dDate) ?: "–"}")
+                }
+                HorizontalDivider()
+            }
+        }
     }
 }
 
 @Composable
 fun PlanForm(s: AppState, p0: MedPlan?) {
-    val nav = LocalNav.current; val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; var p by remember { mutableStateOf(p0 ?: MedPlan(name = "", start = now)) }; var tried by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf<String?>(null) }
+    val nav = LocalNav.current; val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; var p by remember { mutableStateOf(p0 ?: MedPlan(name = "", start = now, track = false, alert = false)) }; var tried by remember { mutableStateOf(false) }; var ask by remember { mutableStateOf<String?>(null) }
     var dose by remember { mutableStateOf(if (p.dose > 0) fmtShort(p.dose) else "") }; var hours by remember { mutableStateOf("${p.everyHours}") }; var amount by remember { mutableStateOf(fmtShort(p.amount)) }; val times = remember { mutableStateListOf<Pair<LocalTime, String>>().apply { addAll(p.times.map { it.first to fmtShort(it.second) }) } }
+    var useScheme by remember { mutableStateOf(p.scheme.isNotEmpty()) }
+    var changeAt by remember { mutableStateOf(now) }
+    val portions = remember { mutableStateListOf<String>().apply { addAll(p.scheme.ifEmpty { listOf(1.0,0.0,0.0,0.0) }.map { fmtShort(it) }) } }
     var limit by remember { mutableIntStateOf(if (p.limitDays != null) 1 else if (p.limitDoses != null) 2 else 0) }; var lim by remember { mutableStateOf(p.limitDays?.toString() ?: p.limitDoses?.let { fmtShort(it) } ?: "") }
     fun build(): MedPlan? { val d = if (dose.isBlank()) 0.0 else parseNumber(dose) ?: return null; val h = hours.toIntOrNull()?.takeIf { it in 1..168 } ?: 8; if (p.name.isBlank()) return null
-        val am = Med.fraction(amount); val ts = times.map { it.first to (Med.fraction(it.second) ?: return null) }; if (p.mode == Med.EVERY_HOURS) { if (am == null || hours.toIntOrNull() !in 1..168) return null } else if (ts.isEmpty()) return null
+        val am = Med.fraction(amount); if (p.end?.let { it < p.start } == true || d < 0) return null
+        val scheme = if (useScheme && p.mode != Med.EVERY_HOURS) portions.map { if (parseNumber(it)==0.0) 0.0 else Med.fraction(it) ?: return null } else emptyList()
+        if (scheme.isNotEmpty() && scheme.none { it>0 }) return null
+        val ts = if (scheme.isNotEmpty()) s.config.hours.zip(scheme).filter { it.second>0 } else times.map { it.first to (Med.fraction(it.second) ?: return null) }; if (p.mode == Med.EVERY_HOURS) { if (am == null || hours.toIntOrNull() !in 1..168) return null } else if (ts.isEmpty() && (p.alert || p.track)) return null
         val l = if (limit == 0) null else parseNumber(lim)?.takeIf { it >= 1 } ?: return null
-        return p.copy(name = p.name.trim(), dose = d, everyHours = h, amount = am ?: 1.0, times = if (ts.isEmpty()) p.times else ts, limitDays = if (limit == 1) l!!.toInt() else null, limitDoses = if (limit == 2) l else null) }
+        return p.copy(scheme = scheme, name = p.name.trim(), dose = d, everyHours = h, amount = am ?: 1.0, times = if (ts.isEmpty()) p.times else ts, limitDays = if (limit == 1) l!!.toInt() else null, limitDoses = if (limit == 2) l else null) }
     val schedule = p0 != null && build()?.let { it.copy(note = p0.note, end = p0.end) != p0 } == true
     fun save(split: Boolean?) { tried = true; val n = build() ?: return
-        if (p0 != null && schedule && split == null && p0.start < now) { ask = "change"; return }
-        if (split == true) { Store.savePlan(p0!!.copy(end = now.minusMinutes(1))); Store.savePlan(n.copy(id = 0, start = now)) } else Store.savePlan(n); nav.back() }
+        if (p0 != null && schedule && split == null && p0.start < now && Med.active(p0,now)) { ask = "change"; return }
+        if (split == true) { Store.savePlan(n.copy(id = 0, start = changeAt), p0!!.copy(end = changeAt.minusMinutes(1))) } else Store.savePlan(n); nav.back() }
     Page(if (p0 == null) "Neues Medikament" else "Medikament bearbeiten", nav::back, actions = { if (p0 != null) IconButton({ ask = "delete" }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", { save(null) }, primary = true) }) {
         MedName(s, p.name, tried) { n, d -> p = p.copy(name = n, unit = d?.second ?: p.unit); d?.let { dose = if (it.first > 0) fmtShort(it.first) else "" } }
         DoseRow(dose, { dose = it }, p.unit, { p = p.copy(unit = it) })
         Text("Beginn", style = MaterialTheme.typography.labelLarge); DateTimeRow(p.start) { p = p.copy(start = it) }
+        Toggle("Ende festlegen", p.end != null) { on -> p = p.copy(end = if (on) maxOf(now,p.start) else null) }
+        p.end?.let { end -> DateTimeRow(end) { p = p.copy(end=it) }; if (end < p.start) Small("Ende liegt vor Beginn.") }
+        Toggle("An Einnahme erinnern", p.alert) { p = p.copy(alert=it) }
+        if (p.alert && !s.config.remind) Small("Bitte Erinnerungen auch in den Einstellungen aktivieren.")
+        Toggle("Einzelne Einnahmen im Tagebuch bestätigen", p.track) { p = p.copy(track=it) }
         Choice("Einnahme", Med.modes.mapIndexed { i, t -> i to t }, p.mode, { p = p.copy(mode = it) })
+        if (p.mode != Med.EVERY_HOURS) Choice("Eingabe", listOf(false to "Uhrzeiten", true to "Einnahmeschema"), useScheme, { useScheme=it })
         if (p.mode == Med.EVERY_HOURS) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Field("Stunden", hours, { hours = it }, Modifier.weight(1f), true, error = if (hours.toIntOrNull() !in 1..168) "1 bis 168" else null); Field("Anzahl", amount, { amount = it }, Modifier.weight(1f), error = if (Med.fraction(amount) == null) "Zahl oder Bruch" else null) }
+        else if (useScheme) {
+            Small("Morgens – mittags – abends – nachts · z. B. 0,5 oder 1/4")
+            for (row in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (i in row*2..row*2+1) Field("${Med.periods[i]} · ${s.config.hours[i]}", portions[i], { portions[i]=it }, Modifier.weight(1f))
+            }
+            build()?.let { Text(Med.compact(it)) }
+        }
         else { times.forEachIndexed { i, (t, n) -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { TimeField("Uhrzeit", t, { times[i] = it to n }, Modifier.weight(1.2f)); Field("Anzahl", n, { times[i] = t to it }, Modifier.weight(1f), error = if (Med.fraction(n) == null) "z. B. 1/2" else null); IconButton({ times.removeAt(i) }, enabled = times.size > 1) { Icon(Icons.Default.Close, "Uhrzeit entfernen") } } }
             TextButton({ times.add((times.lastOrNull()?.first?.plusHours(4) ?: LocalTime.of(8, 0)) to "1") }) { Text("Uhrzeit hinzufügen") } }
         Choice("Dauer", listOf(0 to "Bis auf Weiteres", 1 to "Bestimmte Anzahl Tage", 2 to "Bestimmte Stückzahl"), limit, { limit = it }); if (limit > 0) Field(if (limit == 1) "Tage" else "Stück insgesamt", lim, { lim = it }, number = true, error = if (tried && (parseNumber(lim) ?: 0.0) < 1) "Mindestens 1" else null)
@@ -169,6 +237,12 @@ fun PlanForm(s: AppState, p0: MedPlan?) {
     when (ask) {
         "delete" -> Confirm("Plan löschen?", "Offene geplante Einnahmen verschwinden. Bereits bestätigte bleiben im Tagebuch.", "Löschen", { ask = null }) { Store.deletePlan(p0!!.id); nav.back() }
         "stop" -> Confirm("Einnahme beenden?", "Ab jetzt wird nicht mehr erinnert. Der Plan bleibt unter „Beendet“ sichtbar.", "Beenden", { ask = null }) { Store.savePlan(p0!!.copy(end = LocalDateTime.now().withSecond(0).withNano(0))); nav.back() }
-        "change" -> AlertDialog({ ask = null }, { TextButton({ ask = null; save(true) }) { Text("Ab jetzt") } }, dismissButton = { TextButton({ ask = null; save(false) }) { Text("Von Anfang an") } }, title = { Text("Ab wann gilt die Änderung?") }, text = { Text("„Ab jetzt“ beendet den bisherigen Plan und beginnt einen neuen. „Von Anfang an“ korrigiert den bestehenden Plan.") })
+        "change" -> AlertDialog(onDismissRequest = { ask=null }, title = { Text("Dosierung ändern ab …") },
+            text = { Column {
+                DateTimeRow(changeAt) { changeAt=it }
+                Small("Eine Änderung beendet den vorherigen Zeitraum. Eine Korrektur berichtigt den gesamten Eintrag.")
+            } },
+            confirmButton = { TextButton({ ask=null; save(true) }, enabled = changeAt > p0!!.start && (p.end?.let { changeAt <= it } ?: true)) { Text("Neuer Zeitraum") } },
+            dismissButton = { TextButton({ ask=null; save(false) }) { Text("Eintrag korrigieren") } })
     }
 }

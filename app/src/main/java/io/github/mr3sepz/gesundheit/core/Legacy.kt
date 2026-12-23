@@ -14,7 +14,7 @@ object Legacy {
     fun convert(rows: List<LegacyRow>, now: LocalDateTime, includePending: Boolean = true): LegacyResult {
         val out = ArrayList<Entry>(); var skipped = 0; val src = "Health Assistant"
         var omittedPending = 0
-        val plans = plans(rows).map { if (includePending) it else it.copy(skipThrough = now) }
+        val plans = plans(rows).map { it.copy(skipThrough = now, track = false, alert = false) }
         for (r in rows) {
             val at = date(r.at); if (at == null) { skipped++; continue }
             val note = r.note.orEmpty(); val v = r.v
@@ -34,7 +34,38 @@ object Legacy {
                 else -> if (Catalog.get(r.type) != null && v[0] != null) out += Entry(type = r.type, at = at, v1 = v[0], note = note, source = src) else skipped++
             }
         }
-        return LegacyResult(out, plans, skipped, omittedPending)
+        // Explizite Planwechsel haben Vorrang. Bei Einzelbuchungen niemals
+        // aus fehlenden Tagen eine Pause oder eine dauerhafte Verordnung ableiten.
+        val periods = plans.toMutableList()
+        var id = (plans.maxOfOrNull { it.id } ?: 0L) + 1
+        val history = out.filter { it.type == T.MED && !it.pending }
+        history.groupBy { it.attrs["plan"] to it.attrs["name"].orEmpty().trim().lowercase() }.forEach { (key, records) ->
+            val original = plans.find { it.id.toString() == key.first }
+            val taken = records.filter { it.attrs["status"] == Med.TAKEN }.sortedBy { it.at }
+            if (taken.isEmpty()) return@forEach
+            if (original != null) periods.remove(original)
+            val runs = mutableListOf<MutableList<Entry>>()
+            for (e in taken) {
+                val last = runs.lastOrNull()?.last()
+                if (last == null || last.v1 != e.v1 || last.attrs["unit"] != e.attrs["unit"] ||
+                    (last.v2 != e.v2 && last.at.toLocalTime() == e.at.toLocalTime())) runs.add(mutableListOf())
+                runs.last().add(e)
+            }
+            runs.forEachIndexed { index, group ->
+                val first = group.first()
+                val base = original ?: MedPlan(name = first.attrs["name"].orEmpty().ifBlank { "Unbenannt" }, start = first.at, times = emptyList())
+                val start = if (index == 0) base.start else first.at
+                val next = runs.getOrNull(index+1)?.first()?.at
+                val end = if (next != null) maxOf(start, next.minusMinutes(1)) else if (original != null) base.end else group.last().at
+                val notes = (listOf(base.note) + group.map { it.note }).filter { it.isNotBlank() }.distinct()
+                periods += base.copy(id = if (index == 0 && original != null) base.id else id++, start = start, end = end,
+                    dose = first.v1?.takeIf { it > 0 } ?: base.dose, unit = first.attrs["unit"].orEmpty().ifEmpty { base.unit },
+                    note = notes.joinToString("\n"), track = false, alert = false, skipThrough = now)
+            }
+        }
+        // Nur ausdrücklich gewünschte unbestätigte Termine bleiben Einzelbuchungen.
+        val entries = out.filter { it.type != T.MED || it.pending }
+        return LegacyResult(entries, periods.sortedBy { it.start }, skipped, omittedPending)
     }
 
     private fun unit(s: String?) = when (s) { null, "" -> ""; "microg", "mcg" -> "µg"; "j", "IU" -> "I.E."; else -> s }

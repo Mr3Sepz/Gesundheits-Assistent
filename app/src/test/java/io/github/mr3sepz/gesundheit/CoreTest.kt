@@ -113,8 +113,8 @@ class CoreTest {
         val r = Legacy.convert(listOf(row(1, "2030-01-01 08:00", "PRESS", v = listOf(120.0, 80.0, 60.0, 1.0), c = "DOCTOR"), row(2, "2030-01-01", "WEIGHT", v = listOf(70.0)),
             row(3, "2030-01-02 07:00", "MEDICINE", "ABC", listOf(5.0, null, null, 1.0, -1.0), "mg", "0", "0", listOf("8:00" to 1.0)),
             row(4, "2030-01-03 08:00", "MEDICINE", "ABC", listOf(5.0, 1.0, null, 0.0), "mg", "4"), row(5, "2030-01-05 09:00", "MEDICINE", "ABC", listOf(5.0), "mg", "2"), row(6, "kaputt", "WEIGHT", v = listOf(1.0))), now)
-        assertEquals(3, r.entries.size); assertEquals(1, r.skipped); assertEquals("R", r.entries[0].attrs["arm"]); assertEquals("DOCTOR", r.entries[0].attrs["cond"]); assertEquals("1", r.entries[0].attrs["rhythm"])
-        val p = r.plans.single(); assertEquals(LocalDateTime.of(2030, 1, 5, 9, 0), p.end); assertEquals(LocalTime.of(8, 0), p.times[0].first); assertEquals("1", r.entries[2].attrs["plan"]); assertEquals(Med.TAKEN, r.entries[2].attrs["status"])
+        assertEquals(2, r.entries.size); assertEquals(1, r.skipped); assertEquals("R", r.entries[0].attrs["arm"]); assertEquals("DOCTOR", r.entries[0].attrs["cond"]); assertEquals("1", r.entries[0].attrs["rhythm"])
+        val p = r.plans.single(); assertEquals(LocalDateTime.of(2030, 1, 5, 9, 0), p.end); assertEquals(LocalTime.of(8, 0), p.times[0].first); assertFalse(p.track); assertFalse(p.alert)
     }
 
     @Test fun legacyPendingChoice() {
@@ -126,12 +126,13 @@ class CoreTest {
             row(5, now, "4", 1.0), row(6, now.plusHours(6), "4", 1.0))
         val all = Legacy.convert(rows, now, includePending = true)
         assertEquals(2, all.entries.count { it.pending })
-        assertNull(all.plans.single().skipThrough)
+        assertFalse(all.plans.single().track)
         val filtered = Legacy.convert(rows, now, includePending = false)
         assertEquals(2, filtered.omittedPending)
-        assertEquals(listOf(Med.TAKEN, Med.SKIPPED), filtered.entries.map { it.attrs["status"] })
+        assertTrue(filtered.entries.isEmpty())
         val plan = MedPlan.fromJson(Json.obj(Json.write(filtered.plans.single().toJson())))
-        val missing = Med.missing(listOf(plan), filtered.entries, now.plusHours(1), 7)
+        assertTrue(Med.missing(listOf(plan), filtered.entries, now, 7).isEmpty())
+        val missing = Med.missing(listOf(plan.copy(track = true)), filtered.entries, now.plusHours(1), 7)
         assertEquals(listOf(now.plusHours(6), now.plusDays(1), now.plusDays(1).plusHours(6)), missing.map { it.at })
     }
 

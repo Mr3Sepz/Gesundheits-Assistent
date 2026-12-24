@@ -237,4 +237,58 @@ class CoreTest {
         assertEquals("<1:40",Exporter.valueText(items.first { it.type=="ANA" }))
         assertEquals(90.0,items.first { it.type=="AST" }.v1!!,0.001)
     }
+
+    @Test fun medicationListAndSearch() {
+        val a = MedPlan(name="Aven",dose=10.0,start=now,scheme=listOf(0.5,0.0,0.0,0.0))
+        val b = a.copy(name="Beta",start=now.minusDays(2),times=listOf(LocalTime.NOON to 1.0))
+        val c = a.copy(name="Lumo",start=now.minusDays(4),times=listOf(LocalTime.of(9,0) to 1.0))
+        val items=listOf(b,c,a)
+        for (q in listOf("av+lum","AV + LuM","av+ lum ","+ av +lum+")) {
+            assertEquals(listOf(c,a),items.filter { PlanView.matches(it.name,q) })
+        }
+        assertTrue(PlanView.matches("Beta",""))
+        assertEquals("5 mg",PlanView.label(a))
+        assertEquals("1,25 mg",PlanView.label(a.copy(dose=5.0,scheme=listOf(0.25,0.0,0.0,0.0))))
+        assertEquals("10 mg",PlanView.label(a.copy(scheme=listOf(0.5,0.0,0.5,0.0))))
+        assertEquals(listOf(a,c,b),PlanView.sorted(items,true,2))
+        assertEquals(listOf(c,b,a),PlanView.sorted(items,true,4))
+        for (col in 0..2) {
+            val first=PlanView.nextSort(-1,col)
+            assertEquals(col*2,first)
+            assertEquals(first+1,PlanView.nextSort(first,col))
+            assertEquals(first,PlanView.nextSort(first+1,col))
+        }
+        val ended=listOf(a.copy(end=now.plusDays(2)),b.copy(end=now),c.copy(end=now.plusDays(1)))
+        assertEquals(listOf("Beta","Lumo","Aven"),PlanView.sorted(ended,false,4).map { it.name })
+        assertEquals(listOf("Aven","Beta","Lumo"),PlanView.sorted(ended,false,3).map { it.name })
+    }
+
+    @Test fun doseHistoryAndUnknownDays() {
+        val d=now.toLocalDate()
+        val a=MedPlan(name="Test",dose=4.0,start=d.atStartOfDay(),end=d.plusDays(1).atTime(23,59))
+        val b=a.copy(start=d.plusDays(4).atStartOfDay(),end=null,times=listOf(LocalTime.NOON to 0.5))
+        fun values(vararg p:MedPlan)=PlanView.track(p.toList(),"test","mg",d.minusDays(1),d.plusDays(6)).values
+        val v=values(b,a)
+        assertNull(v[d.minusDays(1)])
+        assertEquals(4.0,v[d]!!,0.0)
+        assertEquals(0.0,v[d.plusDays(2)]!!,0.0)
+        assertEquals(2.0,v[d.plusDays(4)]!!,0.0)
+        assertNull(values(a.copy(skipThrough=now),b)[d.plusDays(2)])
+        assertNull(values(a,b.copy(unit="g"))[d.plusDays(4)])
+        assertNull(values(a.copy(dose=0.0))[d])
+        assertNull(values(a,a)[d])
+        assertEquals(0.0,values(a.copy(mode=Med.EVERY_2_DAYS))[d.plusDays(1)]!!,0.0)
+        assertEquals(12.0,values(a.copy(mode=Med.EVERY_HOURS,everyHours=8))[d]!!,0.0)
+        val change=a.copy(start=d.atTime(12,0),dose=2.0,times=listOf(LocalTime.of(18,0) to 1.0))
+        assertEquals(6.0,values(a.copy(end=change.start.minusMinutes(1)),change)[d]!!,0.0)
+    }
+
+    @Test fun verticalZoomAndMarkers() {
+        val full=Viewport(60.0,160.0)
+        val zoom=full.change(full,2.0,0.5,0.0,1.0)
+        assertEquals(Viewport(85.0,135.0),zoom)
+        assertEquals(Viewport(110.0,160.0),zoom.change(full,1.0,0.5,-1.0,1.0))
+        assertEquals(full,zoom.change(full,0.1,0.5,0.0,1.0))
+        assertEquals(listOf(4,2,2,1,1,0),listOf(15,16,30,31,60,61).map(::markerSize))
+    }
 }

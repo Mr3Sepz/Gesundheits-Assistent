@@ -201,7 +201,7 @@ private fun PlanRows(plans: List<MedPlan>, active: Boolean, sort: Int) {
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
             labels.forEachIndexed { i,label ->
                 val col = listOf(0,-1,1,2)[i]
-                val selected = sort/2==col
+                val selected = sort>=0 && sort/2==col
                 val click = if (col<0) Modifier else Modifier.clickable {
                     Store.config { c -> if (active) c.copy(activeSort=PlanView.nextSort(c.activeSort,col))
                         else c.copy(planSort=PlanView.nextSort(c.planSort,col)) }

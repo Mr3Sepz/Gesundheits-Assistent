@@ -8,7 +8,7 @@ enum class Look(val title: String) { MATERIAL("Material You"), CLASSIC("Classic 
 
 /** Sämtliche Einstellungen; werden als ein JSON-Text gespeichert und mitgesichert. */
 data class Config(
-    val hours: List<LocalTime> = Med.defaults, val planSort: Int = 5, val activeSort: Int = 0,
+    val hours: List<LocalTime> = Med.defaults, val planSort: Int = 5, val activeSort: Int = -1,
     val labDefaults: Map<String,String> = emptyMap(),
     val look: Look = Look.MATERIAL, val dark: Int = 0, val dynamic: Boolean = true,
     val units: Map<String, Int> = emptyMap(), val person: Person = Person(), val rules: BpRules = BpRules(),
@@ -41,7 +41,7 @@ data class Config(
             val p = map("person"); val r = map("rules")
             return Config(
                 hours = (j["hours"] as? List<String>)?.map { LocalTime.parse(it) }?.takeIf { it.size == 4 } ?: Med.defaults,
-                planSort = i("planSort",5), activeSort = i("activeSort",0), labDefaults = map("labs").mapValues { it.value.toString() },
+                planSort = i("planSort",5), activeSort = i("activeSort",-1), labDefaults = map("labs").mapValues { it.value.toString() },
                 look = Look.entries.firstOrNull { it.name == j["look"] } ?: d.look, dark = i("dark", 0), dynamic = b("dynamic", true),
                 units = map("units").mapValues { (it.value as Double).toInt() },
                 person = Person((p["birth"] as? String)?.let { LocalDate.parse(it) }, b("male", true, p), b("lowerLimits", false, p), b("diabetes1", false, p), b("diabetes2", false, p), b("everHighGlucose", false, p), b("cardio", false, p),

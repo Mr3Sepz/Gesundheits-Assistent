@@ -10,6 +10,9 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import io.github.mr3sepz.gesundheit.data.Config
 import io.github.mr3sepz.gesundheit.ui.*
 import java.time.LocalDateTime
+import io.github.mr3sepz.gesundheit.core.DoseTrack
+import androidx.compose.ui.semantics.SemanticsProperties
+import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 
@@ -36,4 +39,38 @@ class ChartGestureTest {
     @Test fun roundingThreePoints() = play(3, 8761, false)
     @Test fun roundingThirteenPoints() = play(13, 8761, true)
     @Test fun singleValue() = play(1, 1, false)
+
+    @Test fun separateVerticalScales() {
+        val start = LocalDateTime.of(2030,1,1,0,0)
+        val day=start.toLocalDate()
+        val series=Series("Demo",Color.Red,List(90) { start.plusDays(it.toLong()) to 100.0+it%25 })
+        val track=DoseTrack("Test","mg",day,day.plusDays(89),mapOf(day to 5.0))
+        rule.setContent { AppTheme(Config()) { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+            LineChart(listOf(series),emptyList(),"mmHg",false,track=track)
+        } } }
+        val top=rule.onNodeWithContentDescription("Diagramm.",substring=true)
+        val lower=rule.onNodeWithContentDescription("Tagesdosis laut Plan",substring=true)
+        fun text(n: SemanticsNodeInteraction)=n.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
+        fun zoom(n: SemanticsNodeInteraction) {
+            n.performScrollTo().performTouchInput {
+                val a=Offset(0f,height*.10f)
+                val b=Offset(0f,height*.30f)
+                pinch(center-a,center-b,center+a,center+b)
+            }
+            rule.waitForIdle()
+        }
+        val t=text(top)
+        val l=text(lower)
+        zoom(top)
+        val enlarged=text(top)
+        assertNotEquals(t,enlarged)
+        assertEquals(l,text(lower))
+        zoom(lower)
+        assertNotEquals(l,text(lower))
+        assertEquals(enlarged,text(top))
+        lower.performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(t,text(top))
+        assertEquals(l,text(lower))
+    }
 }

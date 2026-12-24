@@ -62,3 +62,31 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk Gesundheits-Assistent-v1.3.0.apk
           gh release create v1.3.0 Gesundheits-Assistent-v1.3.0.apk --target "$GITHUB_SHA" --title "Gesundheits-Assistent 1.3.0" --notes-file versionen/v1.3.0.md
           gh release view v1.3.0 --json url,assets --jq '.url, .assets[].url'
+
+  diagrammtest:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v6
+        with: { gradle-version: "8.14.3" }
+      - name: Android-Emulator starten
+        run: |
+          set -eu
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "platform-tools" "emulator" "system-images;android-33;google_apis;x86_64" >/dev/null
+          echo no | avdmanager create avd --name test --package "system-images;android-33;google_apis;x86_64"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - name: Gesten auf Android testen
+        run: |
+          set -e
+          gradle assembleDebug assembleDebugAndroidTest --console=plain
+          timeout 180 bash -c 'until adb shell getprop sys.boot_completed 2>/dev/null | grep -q 1; do sleep 2; done' || { tail -40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          adb shell input keyevent 82
+          gradle connectedDebugAndroidTest --console=plain

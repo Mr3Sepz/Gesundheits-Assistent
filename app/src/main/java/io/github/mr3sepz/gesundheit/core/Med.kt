@@ -140,6 +140,7 @@ object PlanView {
     fun nextSort(current: Int, column: Int) = if (current == column*2) column*2+1 else column*2
     fun sorted(plans: List<MedPlan>, active: Boolean, sort: Int): List<MedPlan> {
         val names = compareBy<MedPlan> { it.name.lowercase(java.util.Locale.GERMAN) }
+        if (sort<0) return plans.sortedWith(names)
         val by = when (sort/2) {
             1 -> if (active) compareBy<MedPlan> { firstTime(it) ?: LocalTime.MAX } else compareBy { it.start }
             2 -> if (active) compareBy<MedPlan> { it.start } else compareBy { Med.finish(it) }
@@ -163,16 +164,20 @@ object PlanView {
         val invalid = mutableSetOf<LocalDate>()
         val history = plans.filter { it.name.trim().equals(name,true) }.sortedBy { it.start }
         var previous: LocalDateTime? = null
+        var previousPlan: MedPlan? = null
         for (p in history) {
             val end = Med.finish(p) ?: to.atTime(23,59,59)
             val a = maxOf(from,p.start.toLocalDate())
             val b = minOf(to,end.toLocalDate())
             val last = previous
-            if (last != null && last < p.start && p.start.toLocalDate() <= to && p.unit == unit) {
+            val prior = previousPlan
+            // Keine Pausen aus lückenhaften Altimporten oder einem Wechsel der Einheit ableiten.
+            if (prior != null && prior.unit == unit && prior.end == last && prior.skipThrough == null &&
+                p.skipThrough == null && last != null && last < p.start && p.unit == unit) {
                 var day = maxOf(from,last.toLocalDate().plusDays(1))
                 while (day < a) { totals.putIfAbsent(day,0.0); day = day.plusDays(1) }
             }
-            previous = if (last == null || end>last) end else last
+            if (last == null || end>last) { previous=end; previousPlan=p }
             if (a>b) continue
             val known = p.unit == unit && p.dose>0 && unit.isNotBlank() && unit!="%" &&
                 (p.mode==Med.EVERY_HOURS || p.times.isNotEmpty())

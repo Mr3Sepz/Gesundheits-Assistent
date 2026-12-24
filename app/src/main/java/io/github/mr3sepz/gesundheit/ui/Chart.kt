@@ -58,7 +58,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val bottom = if (track==null) 28.dp else 8.dp
     val right = if (track==null) 0f else with(androidx.compose.ui.platform.LocalDensity.current) { 43.dp.toPx() }
     val cur by rememberUpdatedState(Triple(data, y0, y1))
-    val desc = "Diagramm. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
+    val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null }
     Column(modifier) {
         Text(pick?.let { "${it.first.name}: ${fmtShort(it.third)} $unit am ${it.second.format(Exporter.dt)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
@@ -131,7 +131,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             }
             if (track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
             Canvas(Modifier.fillMaxWidth().height(132.dp)
-                .semantics { contentDescription="Tagesdosis laut Plan, ${track.name} in ${track.unit}" }
+                .semantics { contentDescription="Tagesdosis laut Plan, ${track.name} in ${track.unit}. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
                 .pointerInput(full,track) { detectTapGestures(onDoubleTap={ reset() }) { o ->
                     val fraction = ((o.x-currentLeft)/(size.width-currentLeft-right)).coerceIn(0f,0.999999f)
                     selectedDay=(view.from+fraction*view.span).time().toLocalDate()

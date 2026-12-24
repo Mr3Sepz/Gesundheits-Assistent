@@ -30,12 +30,16 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 
 /** Liniendiagramm: mit zwei Fingern zoomen, seitlich schieben, antippen für den genauen Wert, doppelt tippen zum Zurücksetzen. */
 @Composable
-fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList()) {
+fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null) {
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
     val lo = data.minOf { it.points.first().first.sec() }; val hi = data.maxOf { it.points.last().first.sec() }; val pad = max((hi - lo) * 0.03, 3600.0 * 3)
-    val full = Viewport(lo - pad, hi + pad)
-    var view by remember(lo, hi) { mutableStateOf(full) }; val x0 = view.from; val x1 = view.to
+    val full = if (track==null) Viewport(lo-pad,hi+pad) else
+        Viewport(track.from.atStartOfDay().sec(),track.to.plusDays(1).atStartOfDay().sec())
+    var vertical by remember(full,series) { mutableStateOf<Viewport?>(null) }
+    var lower by remember(track) { mutableStateOf<Viewport?>(null) }
+    var selectedDay by remember(track) { mutableStateOf<LocalDate?>(null) }
+    var view by remember(full) { mutableStateOf(full) }; val x0 = view.from; val x1 = view.to
     var pick by remember(series) { mutableStateOf<Triple<Series, LocalDateTime, Double>?>(null) }
     val tm = rememberTextMeasurer(); val c = MaterialTheme.colorScheme; val st = MaterialTheme.typography.labelSmall.copy(color = c.onSurfaceVariant)
     val vis = data.flatMap { s -> s.points.filter { it.first.sec() in x0..x1 }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
@@ -45,30 +49,51 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         b.low?.let { y0 = min(y0,it); y1=max(y1,it) }
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
     }
-    if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; val step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
+    if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; var step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
+    val automatic = Viewport(y0,y1)
+    val upper = vertical ?: automatic
+    y0 = upper.from
+    y1 = upper.to
+    step = niceStep(upper.span,5)
+    val bottom = if (track==null) 28.dp else 8.dp
+    val right = if (track==null) 0f else with(androidx.compose.ui.platform.LocalDensity.current) { 43.dp.toPx() }
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
+    fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null }
     Column(modifier) {
         Text(pick?.let { "${it.first.name}: ${fmtShort(it.third)} $unit am ${it.second.format(Exporter.dt)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
-        val left = tm.measure(fmtShort(y1), st).size.width.coerceAtLeast(tm.measure(fmtShort(y0 + step), st).size.width).toFloat() + 14f
+        val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
+        val currentLeft by rememberUpdatedState(left)
+        val currentAuto by rememberUpdatedState(automatic)
+
         Canvas(Modifier.fillMaxWidth().height(260.dp).semantics { contentDescription = desc }
-            .pointerInput(lo, hi) { detectTapGestures(onDoubleTap = { view = full }) { o ->
-                val w = size.width - left; val h = size.height - 28.dp.toPx()
+            .pointerInput(full,bottom) { detectTapGestures(onDoubleTap = { reset() }) { o ->
+                val w = size.width - currentLeft - right; val h = size.height - bottom.toPx()
                 val (cd, a0, a1) = cur
-                pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t -> t to hypot((left + (t.second.sec() - view.from) / view.span * w - o.x), (h - (t.third - a0) / (a1 - a0) * h - o.y)) }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first } }
-            .pointerInput(lo, hi) { awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false); var moved = 0f; var lock = false
-                do { val ev = awaitPointerEvent(); val w = size.width - left; val z = ev.calculateZoom(); val p = ev.calculatePan(); moved += p.x
-                    if (!lock && (ev.changes.size > 1 || abs(moved) > viewConfiguration.touchSlop)) lock = true
-                    if (lock) { val mid = ev.calculateCentroid(); view = view.change(full, z.toDouble(), if (mid.isSpecified) ((mid.x - left) / w).toDouble() else 0.5, (p.x / w).toDouble()); ev.changes.forEach { if (it.positionChanged()) it.consume() } }
-                } while (ev.changes.any { it.pressed }) } }) {
-            val h = size.height - 28.dp.toPx(); val w = size.width - left
+                pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t -> t to hypot((currentLeft + (t.second.sec() - view.from) / view.span * w - o.x), (h - (t.third - a0) / (a1 - a0) * h - o.y)) }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first
+                selectedDay = pick?.second?.toLocalDate()
+            } }
+            .plotGestures(full,left,right,bottom) { zx,zy,fx,fy,dx,dy ->
+                view = view.change(full,zx,fx,dx)
+                if (zy!=1.0 || vertical!=null) {
+                    val bounds = currentAuto
+                    val next = (vertical ?: bounds).change(bounds,zy,fy,dy,bounds.span/100)
+                    vertical = next.takeUnless { it==bounds }
+                }
+            }) {
+            val h = size.height - bottom.toPx(); val w = size.width - left - right
             fun px(t: LocalDateTime) = (left + (t.sec() - x0) / (x1 - x0) * w).toFloat()
             fun py(v: Double) = (h - (v - y0) / (y1 - y0) * h).toFloat()
-            var v = y0; while (v <= y1 + step / 2) { drawLine(c.outlineVariant, Offset(left, py(v)), Offset(size.width, py(v)), 1f); val t = tm.measure(fmtShort((v / step).roundToLong() * step), st); if (py(v) > t.size.height / 2) drawText(t, topLeft = Offset(left - 8 - t.size.width, py(v) - t.size.height / 2)); v += step }
+            for (i in 0..8) {
+                val v = (ceil(y0/step)+i)*step
+                if (v>y1) break
+                drawLine(c.outlineVariant,Offset(left,py(v)),Offset(left+w,py(v)),1f)
+                val t = tm.measure(axis(v,step),st)
+                if (py(v)>t.size.height/2) drawText(t,topLeft=Offset(left-8-t.size.width,py(v)-t.size.height/2))
+            }
             ticks(x0, x1, (w / 72.dp.toPx()).toInt().coerceIn(2, 8)).let { (l, f) -> l.forEach { d -> val x = (left + (d - x0) / (x1 - x0) * w).toFloat(); val t = tm.measure(d.time().format(f), st)
-                drawLine(c.outlineVariant, Offset(x, 0f), Offset(x, h + 6), 1f); if (x - t.size.width / 2 >= 0 && x + t.size.width / 2 <= size.width) drawText(t, topLeft = Offset(x - t.size.width / 2, h + 8)) } }
-            clipRect(left, 0f, size.width, h + 2) {
+                drawLine(c.outlineVariant, Offset(x, 0f), Offset(x, h + 6), 1f); if (track==null && x - t.size.width / 2 >= 0 && x + t.size.width / 2 <= size.width) drawText(t, topLeft = Offset(x - t.size.width / 2, h + 8)) } }
+            clipRect(left, 0f, left+w, h + 2) {
                 bands.forEachIndexed { i,b ->
                     if (b.high == null && b.low == null) return@forEachIndexed
                     val from = if (i==0) left else (px(bands[i-1].at)+px(b.at))/2
@@ -78,17 +103,82 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     if (until>from && bottom>top) drawRect(Color(0x282EAD59),Offset(from,top),Size(until-from,bottom-top))
                 }
                 near.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
-                    val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(size.width - t.size.width - 6, py(r.value) - t.size.height)) }
+                    val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(left+w - t.size.width - 6, py(r.value) - t.size.height)) }
                 data.forEach { s ->
                     fun line(p: List<Pair<LocalDateTime, Double>>) = Path().apply { view.clip(p.map { it.first.sec() to it.second }).forEachIndexed { i, (x, v) -> val o = Offset((left + (x - x0) / (x1 - x0) * w).toFloat(), py(v)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
                     val shown = s.points.filter { it.first.sec() in x0..x1 }; val many = shown.size > 150
                     drawPath(line(s.points), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
-                    if (shown.size < 120) shown.forEach { p -> val o = Offset(px(p.first), py(p.second)); drawCircle(s.color, 4.dp.toPx(), o); if (s.hollow) drawCircle(c.surface, 2.dp.toPx(), o) }
+                    val radius = markerSize(shown.size).dp.toPx()
+                    if (radius>0) shown.forEach { p ->
+                        val o = Offset(px(p.first),py(p.second))
+                        drawCircle(s.color.copy(alpha=if (trend && shown.size>3) .5f else 1f),radius,o)
+                        if (s.hollow && shown.size<=30) drawCircle(c.surface,radius/2,o)
+                    }
                     if (trend && s.points.size > 3) drawPath(line(smooth(s.points)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
                 }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }
         }
+        if (track!=null) {
+            val green = if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
+            val limit = (track.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
+            val base = Viewport(0.0,limit*1.12)
+            val scale = lower ?: base
+            val tick = niceStep(scale.span,3)
+            Text("Tagesdosis laut Plan · ${track.name} (${track.unit})",color=green,style=MaterialTheme.typography.titleSmall)
+            selectedDay?.let { d ->
+                Small(d.format(Exporter.d)+" · "+(track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: "Keine Planangabe"))
+            }
+            if (track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
+            Canvas(Modifier.fillMaxWidth().height(132.dp)
+                .semantics { contentDescription="Tagesdosis laut Plan, ${track.name} in ${track.unit}" }
+                .pointerInput(full,track) { detectTapGestures(onDoubleTap={ reset() }) { o ->
+                    val fraction = ((o.x-currentLeft)/(size.width-currentLeft-right)).coerceIn(0f,0.999999f)
+                    selectedDay=(view.from+fraction*view.span).time().toLocalDate()
+                    pick=null
+                } }
+                .plotGestures(full,left,right,28.dp) { zx,zy,fx,fy,dx,dy ->
+                    view=view.change(full,zx,fx,dx)
+                    lower=(lower ?: base).change(base,zy,fy,dy,base.span/100)
+                }) {
+                val h = size.height-28.dp.toPx()
+                val w = size.width-left-right
+                fun x(t: Double) = left+((t-x0)/view.span*w).toFloat()
+                fun y(v: Double) = h-((v-scale.from)/scale.span*h).toFloat()
+                for (i in 0..6) {
+                    val v=(ceil(scale.from/tick)+i)*tick
+                    if (v>scale.to) break
+                    drawLine(c.outlineVariant,Offset(left,y(v)),Offset(left+w,y(v)),1f)
+                    val t=tm.measure(axis(v,tick),st)
+                    drawText(t,topLeft=Offset(left+w+5,max(0f,y(v)-t.size.height/2)))
+                }
+                val (times,format)=ticks(x0,x1,(w/72.dp.toPx()).toInt().coerceIn(2,8))
+                times.forEach { time ->
+                    val at=x(time)
+                    drawLine(c.outlineVariant,Offset(at,0f),Offset(at,h+6),1f)
+                    val label=tm.measure(time.time().format(format),st)
+                    if(at>=label.size.width/2 && at+label.size.width/2<=size.width)
+                        drawText(label,topLeft=Offset(at-label.size.width/2,h+8))
+                }
+                clipRect(left,0f,left+w,h+3) {
+                    val path=Path()
+                    var day=x0.time().toLocalDate()
+                    var connected=false
+                    while (day<=x1.time().toLocalDate()) {
+                        val value=track.values[day]
+                        val a=x(day.atStartOfDay().sec())
+                        day=day.plusDays(1)
+                        if (value==null) { connected=false; continue }
+                        if (connected) path.lineTo(a,y(value)) else path.moveTo(a,y(value))
+                        path.lineTo(x(day.atStartOfDay().sec()),y(value))
+                        connected=true
+                    }
+                    drawPath(path,green,style=Stroke(2.dp.toPx()))
+                }
+            }
+            Small("0 = Pause laut Plan · Lücke = keine eindeutige Angabe")
+        }
+        Small("Mit zwei Fingern zoomen · Doppeltippen zum Zurücksetzen")
     }
 }
 
@@ -102,4 +192,45 @@ private fun ticks(a: Double, b: Double, n: Int): Pair<List<Double>, DateTimeForm
     if (d < 25) { val s = listOf(1, 2, 3, 7, 14, 28).first { it >= d || it == 28 } * 86400.0; var t = ceil(a / 86400) * 86400; val l = ArrayList<Double>(); while (t <= b) { l += t; t += s }; return l to f("dd.MM.") }
     val m = listOf(1, 2, 3, 6, 12, 24, 60, 120).first { it * 30.4 >= d || it == 120 }.toLong(); var t = a.time().toLocalDate().withDayOfMonth(1).plusMonths(1); if (m >= 12) t = LocalDate.of(t.year + (if (t.monthValue > 1) 1 else 0), 1, 1)
     val l = ArrayList<Double>(); while (t.atStartOfDay().sec() <= b) { l += t.atStartOfDay().sec(); t = t.plusMonths(m) }; return l to f(if (m >= 12) "yyyy" else "MMM yy")
+}
+
+private fun axis(value: Double, step: Double): String {
+    val digits = ceil(-log10(step)).toInt().coerceIn(0,8)
+    return fmt(if (abs(value)<step/100) 0.0 else value,digits)
+}
+
+@Composable
+private fun Modifier.plotGestures(key: Viewport, left: Float, right: Float, bottom: Dp,
+    transform: (Double,Double,Double,Double,Double,Double)->Unit): Modifier {
+    val applyChange by rememberUpdatedState(transform)
+    val margin by rememberUpdatedState(left)
+    return pointerInput(key,right,bottom) {
+        val threshold = 18.dp.toPx()
+        fun ratio(a: Float,b: Float): Double =
+            if (abs(a)<threshold || abs(b)<threshold) 1.0 else abs(b/a).toDouble()
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed=false)
+            var travelled=0f
+            var locked=false
+            do {
+                val event=awaitPointerEvent()
+                val fingers=event.changes.filter { it.pressed && it.previousPressed }
+                val pan=event.calculatePan()
+                travelled+=pan.x
+                if (fingers.size>=2 || abs(travelled)>viewConfiguration.touchSlop) locked=true
+                if (locked && fingers.isNotEmpty()) {
+                    val w=(size.width-margin-right).coerceAtLeast(1f)
+                    val h=(size.height-bottom.toPx()).coerceAtLeast(1f)
+                    val center=event.calculateCentroid(useCurrent=false)
+                    val two=fingers.size>=2
+                    val before=if(two) fingers[0].previousPosition-fingers[1].previousPosition else Offset.Zero
+                    val after=if(two) fingers[0].position-fingers[1].position else Offset.Zero
+                    applyChange(ratio(before.x,after.x),ratio(before.y,after.y),
+                        ((center.x-margin)/w).toDouble(),1.0-center.y/h,
+                        (pan.x/w).toDouble(),if(two) -(pan.y/h).toDouble() else 0.0)
+                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                }
+            } while (event.changes.any { it.pressed })
+        }
+    }
 }

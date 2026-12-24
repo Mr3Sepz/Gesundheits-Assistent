@@ -30,7 +30,10 @@ sealed interface Screen {
     data object Settings : Screen; data object PersonData : Screen; data object Targets : Screen; data object Compare : Screen
     data object Data : Screen; data object Import : Screen; data object Customs : Screen; data object Help : Screen; data object About : Screen; data class Message(val m: Msg) : Screen
 }
-class Nav { val stack = mutableStateListOf<Screen>(); var tab by mutableIntStateOf(0); var filter by mutableStateOf(DiaryFilter())
+class Nav {
+    var planSearch by mutableStateOf(false)
+    var planQuery by mutableStateOf("")
+    val stack = mutableStateListOf<Screen>(); var tab by mutableIntStateOf(0); var filter by mutableStateOf(DiaryFilter())
     fun go(s: Screen) { stack.add(s) }; fun back() { stack.removeLastOrNull2() }
     private fun <T> MutableList<T>.removeLastOrNull2() { if (isNotEmpty()) removeAt(size - 1) }
     fun edit(e: Entry) { val c = Catalog.get(e.type)?.cat; go(if (e.type == T.VACCINE) Screen.Shot(e) else if ((c == Cat.LIPID || c == Cat.VITAMIN || c == Cat.LIVER)) Screen.Panel(c, e.at) else Screen.Edit(e.type, e)) } }

@@ -161,58 +161,81 @@ fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
 fun PlansPage(s: AppState) {
     val nav = LocalNav.current
     val now = LocalDateTime.now()
-    var search by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    val filtered = s.plans.filter { it.name.contains(query.trim(), true) }.sortedBy { it.name.lowercase() }
-    val future = filtered.filter { it.start > now }
-    val (on, off) = filtered.filter { it.start <= now }.partition { Med.active(it,now) }
-    val sort = s.config.planSort
-    val sorted = when(sort/2) {
-        1 -> off.sortedBy { it.start }
-        2 -> off.sortedBy { Med.finish(it) }
-        else -> off
-    }.let { if (sort%2 == 1) it.reversed() else it }
-    Page("Medikamentenplan", nav::back, actions = {
-        IconButton({ search = !search; query = "" }) { Icon(if (search) Icons.Default.Close else Icons.Default.Search, "Suche") }
-    }, bottom = { Btn("Medikament", { nav.go(Screen.Plan(null)) }, primary = true, icon = Icons.Default.Add) }) {
-        if (search) Field("Medikament suchen", query, { query = it })
+    val query = if (nav.planSearch) nav.planQuery else ""
+    val filtered = s.plans.filter { PlanView.matches(it.name,query) }
+    val future = filtered.filter { it.start > now }.sortedBy { it.start }
+    val (on,off) = filtered.filter { it.start <= now }.partition { Med.active(it,now) }
+    Page("Medikamentenplan",nav::back,actions = {
+        IconButton({ nav.planSearch = !nav.planSearch }) {
+            Icon(if (nav.planSearch) Icons.Default.Close else Icons.Default.Search, if(nav.planSearch) "Suche schließen" else "Suche")
+        }
+    },bottom = { Btn("Medikament", { nav.go(Screen.Plan(null)) }, primary = true, icon = Icons.Default.Add) }) {
+        if (nav.planSearch) {
+            Small("„Aven + Lumo“ findet beide Medikamente. Leerzeichen vor und nach + sind optional.")
+            OutlinedTextField(query,{nav.planQuery=it},Modifier.fillMaxWidth(),singleLine=true,
+                label={ Text("Medikament suchen") }, trailingIcon={
+                    if (query.isNotEmpty()) IconButton({nav.planQuery=""}) { Icon(Icons.Default.Close,"Suchtext löschen") }
+                })
+        }
         if (filtered.isEmpty()) Text(if (query.isBlank()) "Noch kein Plan." else "Keine Treffer")
         if (on.isNotEmpty()) {
-            Text("Aktiv (${on.size})", style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
-                listOf("Medikament", "Stärke", "Einnahme").forEachIndexed { i,t -> Text(t, Modifier.weight(if (i==1) .7f else 1.15f), style = MaterialTheme.typography.labelMedium) }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                on.forEach { p ->
-                    Surface(onClick = { nav.go(Screen.Plan(p)) }, shape = MaterialTheme.shapes.medium,
-                        color = Color(0xFFDDF4D3), contentColor = Color(0xFF103B1D)) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            listOf(p.name, if (p.dose>0) "${fmtShort(p.dose)} ${p.unit}" else "–", Med.compact(p)).forEachIndexed { i,t ->
-                                Text(t, Modifier.weight(if (i==1) .7f else 1.15f).padding(end = 3.dp), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
+            PlanRows(on,true,s.config.activeSort)
             if (on.any { it.scheme.isNotEmpty() }) Small("Schema: morgens – mittags – abends – nachts")
             if (!s.config.remind && on.any { it.alert }) Small("Erinnerungen sind in den Einstellungen ausgeschaltet.")
         }
         if (future.isNotEmpty()) Text("Geplant", style = MaterialTheme.typography.titleMedium)
         future.forEach { p -> Panel(p.label(), onClick = { nav.go(Screen.Plan(p)) }) { Small("Ab ${p.start.format(dDate)} · ${Med.compact(p)}") } }
-        if (off.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Beendet (${off.size})", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                Choice("Sortierung", listOf("Name ↑","Name ↓","Beginn ↑","Beginn ↓","Enddatum ↑","Enddatum ↓").mapIndexed { i,t -> i to t }, sort, { n -> Store.config { it.copy(planSort=n) } }, Modifier.weight(1.1f))
-            }
-            sorted.forEach { p ->
-                Row(Modifier.fillMaxWidth().clickable { nav.go(Screen.Plan(p)) }.padding(vertical = 8.dp)) {
-                    Text(p.label(), Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                    Small("${p.start.format(dDate)} – ${Med.finish(p)?.format(dDate) ?: "–"}")
+        if (off.isNotEmpty()) PlanRows(off,false,s.config.planSort)
+    }
+}
+
+private val compactDate = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")
+
+@Composable
+private fun PlanRows(plans: List<MedPlan>, active: Boolean, sort: Int) {
+    val nav = LocalNav.current
+    val labels = if (active) listOf("Medikament","Dosis","Einnahme","seit") else listOf("Medikament","Dosis","von","bis")
+    val weights = if (active) listOf(34f,19f,27f,20f) else listOf(34f,19f,24f,23f)
+    Text((if (active) "Aktiv" else "Beendet")+" (${plans.size})",style=MaterialTheme.typography.titleLarge)
+    Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+            labels.forEachIndexed { i,label ->
+                val col = listOf(0,-1,1,2)[i]
+                val selected = sort/2==col
+                val click = if (col<0) Modifier else Modifier.clickable {
+                    Store.config { c -> if (active) c.copy(activeSort=PlanView.nextSort(c.activeSort,col))
+                        else c.copy(planSort=PlanView.nextSort(c.planSort,col)) }
                 }
-                HorizontalDivider()
+                Row(Modifier.weight(weights[i]).then(click).heightIn(min=44.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(label,Modifier.weight(1f,fill=false),style=MaterialTheme.typography.labelSmall)
+                    if (col>=0) Text(if (!selected) "↕" else if (sort%2==0) "↑" else "↓",
+                        color=if(selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        PlanView.sorted(plans,active,sort).forEach { p ->
+            Surface(onClick={nav.go(Screen.Plan(p))},shape=MaterialTheme.shapes.medium,
+                color=if(active) Color(0xFFB9E89D) else Color(0xFF101012),
+                contentColor=if(active) Color(0xFF103B1D) else Color.White) {
+                Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=8.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
+                    val start = p.start.format(compactDate)
+                    val cells = listOf(p.name,PlanView.label(p)) + if (active) listOf(Med.compact(p),start)
+                        else listOf(start,Med.finish(p)?.format(compactDate) ?: "–")
+                    cells.forEachIndexed { i,t ->
+                        val date = i==3 || (!active && i==2)
+                        Row(Modifier.weight(weights[i]),verticalAlignment=Alignment.CenterVertically) {
+                            Text(t,Modifier.weight(1f).padding(end=2.dp),
+                                style=if(date) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelLarge,
+                                fontStyle=if(date) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                                fontWeight=if(date) FontWeight.Normal else FontWeight.Bold)
+                            if (!active && i==2) Text("– ",style=MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
             }
         }
     }
+    Small("Dosis beim Schema = Gesamtmenge am Einnahmetag. Sonst Stärke pro Stück.")
 }
 
 @Composable

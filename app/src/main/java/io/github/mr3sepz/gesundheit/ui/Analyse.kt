@@ -24,7 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private object Sel { var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false) }
+private object Sel { var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false) }
 
 @Composable
 fun AnalyseTab(s: AppState, now: LocalDateTime) {
@@ -35,6 +35,18 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
     val data = remember(s.entries, chosen, from, to) { s.entries.filter { it.type in chosen && it.at.toLocalDate() in from..to } }
     val shown = metrics.filter { it.id in chosen }
+    val choices = remember(s.plans) {
+        s.plans.map { it.name.trim() to it.unit }.distinctBy { it.first.lowercase() to it.second }.sortedBy { it.first.lowercase() }
+    }
+    val selection = Sel.drug?.takeIf { it in choices }
+    val track = remember(selection,s.plans,from,to,data) {
+        selection?.let { (name,unit) ->
+            val start = if (from != LocalDate.MIN) from else
+                minOf(data.minOfOrNull { it.at.toLocalDate() } ?: to,
+                    s.plans.filter { it.name.trim().equals(name,true) }.minOfOrNull { it.start.toLocalDate() } ?: to)
+            if (start>to || data.isEmpty()) null else PlanView.track(s.plans,name,unit,start,to)
+        }
+    }
     val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
@@ -60,6 +72,11 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        if (choices.isNotEmpty() && shown.any { it.kind != Kind.RESULT }) {
+            Choice("Medikament einblenden",listOf<Pair<Pair<String,String>?,String>>(null to "Keines") +
+                choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") },
+                selection,{ Sel.drug=it })
+        }
         val x = LocalExtra.current
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
@@ -67,7 +84,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) (if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck ")) + " " else ""
                     listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
                 val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value, it.label, x.series[it.series]) } else emptyList()
-                Block("Blutdruck", series, refs, "mmHg")
+                Block("Blutdruck", series, refs, "mmHg",track=track)
                 val p = shown.mapIndexed { i, m -> Series(if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck "), x.series[(i * 2 + 3) % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v3?.let { e.at to it } }) }
                 if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute")
             } else shown.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
@@ -87,7 +104,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 } else emptyList()
                 val series = ms.mapIndexed { i, m -> val un = m.unit(s.config.unit(m.id)); Series(m.short, x.series[i % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }) }
                 val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
-                Block(ms.joinToString(", ") { it.short }, series, refs, u, bands)
+                Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,track)
                 if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
             }
         }
@@ -104,10 +121,10 @@ private fun refs(s: AppState, m: Metric, now: LocalDateTime): List<RefLine> {
 }
 
 @Composable
-private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList()) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList(),track: DoseTrack? = null) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(title, fontWeight = FontWeight.SemiBold)
     if (series.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { series.filter { it.points.isNotEmpty() }.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(12.dp)) { drawCircle(it.color); }; Small(it.name + if (it.hollow) " (gestrichelt)" else "", modifier = Modifier.padding(start = 6.dp)) } } }
-    LineChart(series, refs, unit, Sel.trend,bands=bands) }
+    LineChart(series, refs, unit, Sel.trend,bands=bands,track=track) }
 
 @Composable
 fun ComparePage(s: AppState) {

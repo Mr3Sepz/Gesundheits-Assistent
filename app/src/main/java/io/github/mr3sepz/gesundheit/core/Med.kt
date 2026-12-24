@@ -1,5 +1,6 @@
 package io.github.mr3sepz.gesundheit.core
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -124,5 +125,70 @@ object Med {
         val m = Regex("^\\s*(?:(\\d+)\\s+)?(\\d+)\\s*/\\s*(\\d+)\\s*$").find(s) ?: return parseNumber(s)?.takeIf { it > 0 }
         val z = m.groupValues[3].toDouble(); if (z == 0.0) return null
         return (m.groupValues[1].toDoubleOrNull() ?: 0.0) + m.groupValues[2].toDouble() / z
+    }
+}
+
+/** Eine Auswahl umfasst nur gleichnamige Pläne mit derselben Einheit. */
+data class DoseTrack(val name: String, val unit: String, val from: LocalDate, val to: LocalDate,
+                     val values: Map<LocalDate, Double>)
+
+object PlanView {
+    fun matches(name: String, query: String): Boolean {
+        val words = query.split('+').map { it.trim() }.filter { it.isNotEmpty() }
+        return words.isEmpty() || words.any { name.contains(it,ignoreCase=true) }
+    }
+    fun nextSort(current: Int, column: Int) = if (current == column*2) column*2+1 else column*2
+    fun sorted(plans: List<MedPlan>, active: Boolean, sort: Int): List<MedPlan> {
+        val names = compareBy<MedPlan> { it.name.lowercase(java.util.Locale.GERMAN) }
+        val by = when (sort/2) {
+            1 -> if (active) compareBy<MedPlan> { firstTime(it) ?: LocalTime.MAX } else compareBy { it.start }
+            2 -> if (active) compareBy<MedPlan> { it.start } else compareBy { Med.finish(it) }
+            else -> names
+        }
+        val ordered = plans.sortedWith((if (sort%2 == 0) by else by.reversed()).then(names))
+        return if (active && sort/2==1) ordered.sortedBy { firstTime(it)==null } else ordered
+    }
+    private fun firstTime(p: MedPlan) = if (p.mode == Med.EVERY_HOURS) p.start.toLocalTime() else p.times.minOfOrNull { it.first }
+    fun number(v: Double) = java.math.BigDecimal.valueOf(v).round(java.math.MathContext(12)).stripTrailingZeros().toPlainString().replace('.',',')
+    fun label(p: MedPlan): String {
+        if (p.dose <= 0) return "–"
+        val total = if (p.scheme.isEmpty()) p.dose else p.dose * p.scheme.sum()
+        return if (total.isFinite()) "${number(total)} ${p.unit}".trim() else "–"
+    }
+
+    /** Summe je Kalendertag nach Plan. Fehlende Stärke, widersprüchliche Pläne
+     * und Zeiten außerhalb der dokumentierten Historie bleiben ohne Wert. */
+    fun track(plans: List<MedPlan>, name: String, unit: String, from: LocalDate, to: LocalDate): DoseTrack {
+        val totals = sortedMapOf<LocalDate,Double>()
+        val invalid = mutableSetOf<LocalDate>()
+        val history = plans.filter { it.name.trim().equals(name,true) }.sortedBy { it.start }
+        var previous: LocalDateTime? = null
+        for (p in history) {
+            val end = Med.finish(p) ?: to.atTime(23,59,59)
+            val a = maxOf(from,p.start.toLocalDate())
+            val b = minOf(to,end.toLocalDate())
+            val last = previous
+            if (last != null && last < p.start && p.start.toLocalDate() <= to && p.unit == unit) {
+                var day = maxOf(from,last.toLocalDate().plusDays(1))
+                while (day < a) { totals.putIfAbsent(day,0.0); day = day.plusDays(1) }
+            }
+            previous = if (last == null || end>last) end else last
+            if (a>b) continue
+            val known = p.unit == unit && p.dose>0 && unit.isNotBlank() && unit!="%" &&
+                (p.mode==Med.EVERY_HOURS || p.times.isNotEmpty())
+            var day = a
+            while (day<=b) {
+                if (!known || (last!=null && last>=p.start && day<=last.toLocalDate())) invalid += day
+                else totals.putIfAbsent(day,0.0)
+                day = day.plusDays(1)
+            }
+            if (known) for (d in Med.doses(p,a.atStartOfDay(),b.atTime(23,59,59))) {
+                val date = d.at.toLocalDate()
+                val total = (totals[date] ?: 0.0) + p.dose*d.amount
+                if (total.isFinite()) totals[date] = total else invalid += date
+            }
+        }
+        invalid.forEach { totals.remove(it) }
+        return DoseTrack(name,unit,from,to,totals)
     }
 }

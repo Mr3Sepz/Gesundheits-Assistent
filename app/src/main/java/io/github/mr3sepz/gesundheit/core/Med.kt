@@ -172,10 +172,10 @@ object PlanView {
             val last = previous
             val prior = previousPlan
             // Keine Pausen aus lückenhaften Altimporten oder einem Wechsel der Einheit ableiten.
-            if (prior != null && prior.unit == unit && prior.end == last && prior.skipThrough == null &&
+            if (prior != null && prior.unit == unit && prior.end == last && prior.skipThrough == null && prior.dose>0 && p.dose>0 && unit.isNotBlank() && unit!="%" &&
                 p.skipThrough == null && last != null && last < p.start && p.unit == unit) {
                 var day = maxOf(from,last.toLocalDate().plusDays(1))
-                while (day < a) { totals.putIfAbsent(day,0.0); day = day.plusDays(1) }
+                while (day < a && day <= to) { totals.putIfAbsent(day,0.0); day = day.plusDays(1) }
             }
             if (last == null || end>last) { previous=end; previousPlan=p }
             if (a>b) continue

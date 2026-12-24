@@ -40,7 +40,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     var lower by remember(track) { mutableStateOf<Viewport?>(null) }
     var selectedDay by remember(track) { mutableStateOf<LocalDate?>(null) }
     var view by remember(full) { mutableStateOf(full) }; val x0 = view.from; val x1 = view.to
-    var pick by remember(series) { mutableStateOf<Triple<Series, LocalDateTime, Double>?>(null) }
+    var pick by remember(series,track) { mutableStateOf<Triple<Series, LocalDateTime, Double>?>(null) }
     val tm = rememberTextMeasurer(); val c = MaterialTheme.colorScheme; val st = MaterialTheme.typography.labelSmall.copy(color = c.onSurfaceVariant)
     val vis = data.flatMap { s -> s.points.filter { it.first.sec() in x0..x1 }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
     val near = refs.filter { it.value in vis.min() - (vis.max() - vis.min() + vis.max() * 0.15)..vis.max() + (vis.max() - vis.min() + vis.max() * 0.15) }
@@ -67,8 +67,8 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         val currentAuto by rememberUpdatedState(automatic)
 
         Canvas(Modifier.fillMaxWidth().height(260.dp).semantics { contentDescription = desc }
-            .pointerInput(full,bottom) { detectTapGestures(onDoubleTap = { reset() }) { o ->
-                val w = size.width - currentLeft - right; val h = size.height - bottom.toPx()
+            .pointerInput(full,bottom,series,track) { detectTapGestures(onDoubleTap = { reset() }) { o ->
+                val w = (size.width - currentLeft - right).coerceAtLeast(1f); val h = size.height - bottom.toPx()
                 val (cd, a0, a1) = cur
                 pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t -> t to hypot((currentLeft + (t.second.sec() - view.from) / view.span * w - o.x), (h - (t.third - a0) / (a1 - a0) * h - o.y)) }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first
                 selectedDay = pick?.second?.toLocalDate()
@@ -127,15 +127,25 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             val tick = niceStep(scale.span,3)
             Text("Tagesdosis laut Plan · ${track.name} (${track.unit})",color=green,style=MaterialTheme.typography.titleSmall)
             selectedDay?.let { d ->
-                Small(d.format(Exporter.d)+" · "+(track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: "Keine Planangabe"))
+                val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: "Keine Planangabe"
+                val sample = pick?.second
+                val readings = if (sample==null) "" else data.mapNotNull { s ->
+                    s.points.firstOrNull { it.first==sample }?.let { s.name+" "+fmtShort(it.second) }
+                }.joinToString(" · ")
+                Small(listOf(d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }
             if (track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
             Canvas(Modifier.fillMaxWidth().height(132.dp)
                 .semantics { contentDescription="Tagesdosis laut Plan, ${track.name} in ${track.unit}. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
-                .pointerInput(full,track) { detectTapGestures(onDoubleTap={ reset() }) { o ->
+                .pointerInput(full,track,series) { detectTapGestures(onDoubleTap={ reset() }) { o ->
                     val fraction = ((o.x-currentLeft)/(size.width-currentLeft-right)).coerceIn(0f,0.999999f)
-                    selectedDay=(view.from+fraction*view.span).time().toLocalDate()
-                    pick=null
+                    val tapped = view.from+fraction*view.span
+                    val day = tapped.time().toLocalDate()
+                    selectedDay=day
+                    pick=cur.first.asSequence().flatMap { series ->
+                        series.points.asSequence().filter { it.first.toLocalDate()==day }
+                            .map { Triple(series,it.first,it.second) }
+                    }.minByOrNull { abs(it.second.sec()-tapped) }
                 } }
                 .plotGestures(full,left,right,28.dp) { zx,zy,fx,fy,dx,dy ->
                     view=view.change(full,zx,fx,dx)

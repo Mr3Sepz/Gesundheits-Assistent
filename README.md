@@ -50,3 +50,11 @@ Quellen für die Offline-Tabelle in Labs.kt (Dezember 2026)
 - MedlinePlus [Blutfette](https://medlineplus.gov/cholesterollevelswhatyouneedtoknow.html), [Vitamin B12](https://medlineplus.gov/ency/article/003705.htm), NIH [Vitamin D](https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/)
 
 Bei neuen Plänen sind Erinnerungen und tägliche Bestätigungen optional. Die vier Uhrzeiten des Schemas stehen in den Einstellungen. Beim alten Health-Assistant-Import werden zusammengehörige bestätigte Einträge zu bearbeitbaren Zeiträumen verdichtet. Die Originaldatei bitte separat aufbewahren.
+
+## Medikamentenplan und Diagramme ab 1.3
+
+Die Suche kombiniert Namensteile mit `+` als ODER. Die Sortierung bleibt je Liste gespeichert. Im vierteiligen Schema zeigt die Liste die Summe der vier Teilmengen mal Stärke pro Stück. Für eine Dosisänderung erhält die bisherige Dosierung ein Enddatum, wenn beim Speichern „Neuer Zeitraum“ gewählt wird.
+
+Die Auswertung ordnet Pläne nach Name und Einheit zu. Pro Kalendertag summiert sie die im Zeitraum geplanten Einzelmengen, auch am Tag eines Wechsels. Die Darstellung kann daher am ersten und letzten Tag von einem vollständigen Einnahmetag abweichen. Tage ohne vorgesehenen Termin innerhalb eines bekannten Plans sowie volle Tage zwischen einem expliziten Ende und einem erneuten Beginn gelten als Planpausen. Zwischen unsicheren Altimporten bleiben Lücken. Prozentuale Konzentrationen ohne Mengenangabe, fehlende Stärken und überlappende Pläne werden nicht zu einer Tagesmenge verrechnet.
+
+Der Dosisverlauf ist keine Bestätigung der Einnahme. Vor dem Teilen eines Diagramms prüfen, welche Daten sichtbar sind. Mit „Keines“ wird die Medikamentenkurve wieder ausgeblendet.

@@ -18,6 +18,52 @@ class RiskTest {
     private val sample=listOf(entry(T.TC,200.0),entry(T.HDL,50.0),entry(T.LDL,120.0),
         entry(T.PRESS,130.0).copy(v2=80.0,attrs=mapOf("cond" to "DOCTOR")),entry(T.SMOK,0.0))
 
+    @Test fun pressureEstimateUsesDaysAndPreservesClinicalGoal() {
+        val noOffice=sample.filterNot { it.type==T.PRESS }
+        val home=entry(T.PRESS,110.0).copy(v2=65.0,attrs=mapOf("cond" to "AUTO"))
+        val data=noOffice+home+home.copy(v1=130.0,at=home.at.plusHours(1))+
+            home.copy(v1=140.0,at=home.at.plusDays(1))+
+            home.copy(v1=90.0,at=home.at.withHour(2))+
+            home.copy(v1=170.0,attrs=mapOf("cond" to "EXERCISE"))+
+            home.copy(v1=170.0,type=T.PRESS_DAY,attrs=mapOf("calc" to "1"))
+        val r=Cardio(data,p,cfg,now)
+        assertTrue(r.isEstimate)
+        assertEquals(130.0,r.pressureEstimate!!.systolic,.001)
+        assertEquals(3,r.pressureEstimate!!.records)
+        assertEquals(2,r.pressureEstimate!!.days.size)
+        assertEquals(Cardio(sample,p,cfg,now).percent,r.percent)
+        assertNull(r.target)
+        assertNotNull(r.referenceLimit)
+        assertEquals(65.0,Cardio(data,p,cfg+("target" to "65"),now).target!!,.001)
+        assertFalse(Cardio(data+sample,p,cfg,now).isEstimate)
+        assertNull(Cardio(data,p,cfg+("pick_PRESS" to "removed"),now).percent)
+        assertNull(Cardio(data.filterNot { it.type==T.HDL },p,cfg,now).percent)
+    }
+
+    @Test fun dailyMeansAndTimeWindows() {
+        val data=sample.filterNot { it.type==T.PRESS }
+        val daily=entry(T.PRESS_DAY,125.0).copy(v2=75.0)
+        val full=daily.copy(type=T.PRESS_24H,v1=115.0)
+        assertEquals(125.0,Cardio(data+full+daily,p,cfg,now).pressureEstimate!!.systolic,.001)
+        assertTrue(Cardio(data+full,p,cfg,now).isEstimate)
+        assertNull(Cardio(data+daily.copy(type=T.PRESS_NIGHT),p,cfg,now).percent)
+        val start=cfg+("start" to date.minusDays(3).toString())
+        val recent=daily.copy(at=now.minusDays(1))
+        val example=Cardio(data+recent,p,start,now)
+        assertTrue(example.isEstimate)
+        assertTrue(example.pressureEstimate!!.later)
+        assertFalse(example.historical)
+        val earlier=daily.copy(at=now.minusDays(150))
+        val previous=Cardio(data+earlier+recent,p,start,now)
+        assertTrue(previous.pressureEstimate!!.outside)
+        assertFalse(previous.pressureEstimate!!.later)
+        assertTrue(previous.historical)
+        assertNull(previous.auto)
+        val office=sample.first { it.type==T.PRESS }.copy(at=now.minusDays(100))
+        assertFalse(Cardio(data+office,p,cfg,now).isEstimate)
+        assertTrue(Cardio(data+office.copy(at=office.at.minusDays(1)),p,cfg,now).isEstimate)
+    }
+
     @Test fun referenceValues() {
         val x=RiskInputs(60,true,false,120.0,6.0,1.3)
         val y=x.copy(male=false)

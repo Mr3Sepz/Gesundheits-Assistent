@@ -18,7 +18,7 @@ fun ObserveRisk(r:Cardio) {
     LaunchedEffect(r) {
         val method=r.method?.name ?: return@LaunchedEffect
         if(r.pending || r.missing.isNotEmpty()) return@LaunchedEffect
-        val tier=r.tier?.name ?: "NONE"
+        val tier=if(r.isEstimate) r.settings["tier"] ?: "NONE" else r.tier?.name ?: "NONE"
         if(r.settings["method"]==method && r.settings["tier"]==tier) return@LaunchedEffect
         updateRisk { old ->
             if(old!=r.settings) old else {
@@ -34,7 +34,7 @@ fun ObserveRisk(r:Cardio) {
 fun Cardio.alerts() = buildList {
     if(pending) add(Msg("RISK_MODEL_"+method?.name,1,"Modellwechsel erforderlich",
         "Bisher ${settings["method"]?.let { key -> Method.entries.find { it.name==key }?.title }}. Vorgesehen ist ${method?.title}. Bitte Angaben prüfen und Wechsel bestätigen. Das automatische Ziel pausiert."))
-    else if(settings["changed"]!=null && tier!=null)
+    else if(!isEstimate && settings["changed"]!=null && tier!=null)
         add(Msg("RISK_CLASS_"+tier?.name,1,"Risikoklasse geändert","Neue Einstufung · ${tier?.title}. Die Änderung gilt bereits."))
     if(review.comparison!=null && clinical==null && individual==null)
         add(Msg("RISK_REVIEW",1,"LDL-Ziel überprüfen","Zusätzliche Risikofaktoren liegen vor. Bitte die Einstufung ärztlich besprechen. Der Vergleichswert wird nicht automatisch übernommen."))
@@ -78,9 +78,19 @@ fun RiskPage(s:AppState) {
                 Text("Keine Berechnung möglich")
                 r.missing.forEach { Small("• "+it) }
             }
+            if(r.isEstimate) {
+                val b=r.pressureEstimate!!
+                Text("Eingeschränkte Aussagekraft",color=levelColor(1))
+                Small("Zum Laborbefund fehlt ein passender Praxisblutdruck. Verwendet wurden ${b.source} mit systolisch ${fmt(b.systolic,1)} mmHg.")
+                Small("${b.days.first().format(dDate)} – ${b.days.last().format(dDate)} · ${b.days.size} Messtag(e) · ${b.records} Wert(e)")
+                if(b.outside) Small("Die Blutdruckdaten liegen außerhalb des Zeitfensters von ±90 Tagen.")
+                if(b.later) Text("Rechenbeispiel mit späteren Blutdruckwerten. Das damalige Risiko lässt sich daraus nicht sicher ableiten.")
+                Small("Die Schätzung dient zur Orientierung und setzt kein automatisches LDL-Ziel.")
+            }
             if(r.percent!=null) {
                 Small(if(current==Method.LIFE) "Bis zum 80. Lebensjahr · kein automatisches LDL-Ziel" else "10-Jahres-Risiko · Herzinfarkt, Schlaganfall oder kardiovaskulärer Tod")
-                if(r.historical) Text("Historisches Ausgangsrisiko vor Behandlung · ${r.date?.format(dDate)}")
+                if(r.pressureEstimate?.later==true) Small("Unbehandelter Laborbefund · ${r.date?.format(dDate)}")
+                else if(r.historical) Text("Historisches Ausgangsrisiko vor Behandlung · ${r.date?.format(dDate)}")
                 else Small("Stichtag ${r.today.format(dDate)} · Labor vom ${r.date?.format(dDate)}")
             }
             if(current==Method.DM && r.percent!=null && r.tier!=Tier.of(r.percent!!,true))
@@ -92,7 +102,10 @@ fun RiskPage(s:AppState) {
         ModifierPanel(r,u)
         Panel("LDL-Cholesterin") {
             fun number(v:Double) = u.format(v)+" "+u.label
-            Text("Auto · "+(r.auto?.let { "< "+number(it) } ?: "–"))
+            if(r.isEstimate && r.referenceLimit!=null) {
+                Text("Vergleichswert zur Schätzung · < "+number(r.referenceLimit!!))
+                Small("Kein bestätigter Zielwert")
+            } else Text("Auto · "+(r.auto?.let { "< "+number(it) } ?: "–"))
             r.clinical?.let { Text("Indiv · ärztliche Klasse ${it.title} · < "+number(it.limit)) }
             r.individual?.let { Text("Indiv · < "+fmtShort(u.fromBase(it))+" "+u.label+" (hat Vorrang)") }
             Text("Ausgangswert · "+(r.baseline?.let { number(it) } ?: "–"))
@@ -160,7 +173,12 @@ fun RiskPage(s:AppState) {
             r.choices.forEach { c ->
                 Choice(c.label,listOf("" to "Automatisch") + c.options.map { it.riskKey() to label(it) },
                     cfg["pick_"+c.type].orEmpty(),{set("pick_"+c.type,it)})
-                Small("Verwendet · "+(c.selected?.let(::label) ?: "–"))
+                val estimate=r.pressureEstimate
+                if(c.type==T.PRESS && estimate!=null) {
+                    Small("Ersatz für fehlenden Praxiswert · ${estimate.source} · ${fmt(estimate.systolic,1)} mmHg systolisch")
+                    Small("Messtage · "+estimate.days.joinToString(", ") { it.format(dDate) })
+                    Small("Die bis zu sieben zeitlich nächsten Messtage zählen gleich viel. Nachtwerte werden nicht einzeln verwendet.")
+                } else Small("Verwendet · "+(c.selected?.let(::label) ?: "–"))
             }
             Btn("Messwertauswahl zurücksetzen",{updateRisk { clearPicks(it) }})
             Btn("Fehlende Angaben ergänzen",{nav.go(Screen.New)})

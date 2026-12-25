@@ -10,7 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import io.github.mr3sepz.gesundheit.data.Config
 import io.github.mr3sepz.gesundheit.ui.*
 import java.time.LocalDateTime
-import io.github.mr3sepz.gesundheit.core.DoseTrack
+import io.github.mr3sepz.gesundheit.core.*
 import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Assert.*
 import org.junit.Rule
@@ -39,6 +39,22 @@ class ChartGestureTest {
     @Test fun roundingThreePoints() = play(3, 8761, false)
     @Test fun roundingThirteenPoints() = play(13, 8761, true)
     @Test fun singleValue() = play(1, 1, false)
+
+    @Test fun homePressureShowsEstimate() {
+        val time=LocalDateTime.of(2040,5,1,13,0)
+        fun e(type:String,v:Double)=Entry(type=type,v1=v,at=time)
+        val samples=listOf(e(T.TC,200.0),e(T.HDL,50.0),e(T.SMOK,0.0),e(T.PRESS,130.0).copy(v2=80.0))
+        val config=Config(person=Person(birth=time.minusYears(60).toLocalDate()),
+            risk=mapOf("review" to "yes","ascvd" to "no","fh" to "no"))
+        val state=io.github.mr3sepz.gesundheit.data.AppState(entries=samples,config=config)
+        val r=Cardio(samples,config.person,config.risk,time)
+        rule.setContent { AppTheme(config) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalRisk provides r) { RiskPage(state) }
+        } }
+        rule.onNodeWithText("Keine Berechnung möglich").assertDoesNotExist()
+        rule.onNodeWithText("Eingeschränkte Aussagekraft").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Vergleichswert zur Schätzung",substring=true).performScrollTo().assertIsDisplayed()
+    }
 
     @Test fun riskPageListsMissingData() {
         val state=io.github.mr3sepz.gesundheit.data.AppState()

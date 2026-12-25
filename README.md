@@ -68,7 +68,7 @@ Die Risikoregion ist Deutschland (moderat). Die App verwendet die publizierten K
 - [LIFE-CVD2](https://doi.org/10.1093/eurjpc/zwae174) in dieser App für 35 bis 39 Jahre bis zum Alter von 80 Jahren. Aus diesem Risiko wird kein LDL-Ziel abgeleitet.
 - [ESC/EAS 2025](https://doi.org/10.1093/eurheartj/ehaf190) für die LDL-Risikokategorien. Klinische Sonderfälle können eine direkte Einordnung oder eine individuelle ärztliche Festlegung erfordern. Weitere Risikomodifikatoren werden zur ärztlichen Einordnung angezeigt.
 
-Für die automatische Auswahl verlangt die App Gesamtcholesterin und HDL am gleichen Tag. Sie sucht einen als Praxiswert gekennzeichneten Blutdruck und gegebenenfalls HbA1c und eGFR in einem Fenster von 90 Tagen vor und nach dem Befund. Das Fenster ist eine Auswahlhilfe der App. Der zuletzt an diesem Tag gültige Raucherstatus kommt aus „Zigaretten pro Tag“. Bei Therapie ist der Stichtag der unbehandelte Befund. Medikamentennamen liefern nur Vorschläge. Eine Behandlung muss im Profil angegeben oder ihr Beginn aus dem Plan gewählt werden.
+Für die automatische Auswahl verlangt die App Gesamtcholesterin und HDL am gleichen Tag. Sie bevorzugt Praxisblutdruck innerhalb von 90 Tagen vor oder nach dem Befund. Für HbA1c und eGFR gilt bei Bedarf das gleiche Zeitfenster. Das Fenster ist eine Auswahlhilfe der App. Der zuletzt an diesem Tag gültige Raucherstatus kommt aus „Zigaretten pro Tag“. Bei Therapie ist der Stichtag der unbehandelte Befund. Medikamentennamen liefern nur Vorschläge. Eine Behandlung muss im Profil angegeben oder ihr Beginn aus dem Plan gewählt werden.
 
 Die App speichert die Auswahl und das jeweils aktive Modell mit der letzten Risikoklasse lokal. Persönliche Angaben, Sicherungen und Messreihen gehören nie in das Repository.
 
@@ -79,3 +79,9 @@ Die zweite Bewertungsstufe orientiert sich an Box 1 und den Empfehlungen zur Bil
 Die App nutzt die letzten Lp(a)-Befunde je Einheit, Größe und Gewicht, Bewegungseinträge der letzten sieben Tage, hs-CRP und den Agatston-Score. Einzelmessungen und Lücken werden bei der Beurteilung einer dauerhaften Entzündung oder von Bewegungsmangel nicht als Beleg gewertet. Eine frühere Angabe zur familiären Vorbelastung muss wegen der abweichenden Altersgrenzen bestätigt werden.
 
 Für die FH-Verdachtsprüfung gelten die [DLCN-Kriterien der ESC/EAS 2019, Tabelle 12](https://doi.org/10.1093/eurheartj/ehz455). Pro Gruppe wird nur der höchste zutreffende Befund ausgewählt. Die App verwendet die LDL-Grundwerte in mg/dl mit Schwellen von 155, 191, 251 und 325. Ein nicht durchgeführter Gentest kann ausdrücklich angegeben werden. Unbekannte Antworten bleiben offen. Der Fragebogen ändert weder die FH-Angabe noch die klinische Risikoklasse automatisch.
+
+### Blutdruck bei der Risikoschätzung ab Version 1.5.1
+
+Fehlt ein passender Praxiswert, prüft die App zuerst einzelne Tagesmessungen in Ruhe, automatische und importierte Tageswerte, dann gespeicherte Tagesmittel und zuletzt 24-Stunden-Mittel. Sie berücksichtigt die eingestellten Nachtzeiten und die Option zum Ausschluss markierter Messungen. Aus Einzelwerten berechnete Mittel zählen nie doppelt. Die bis zu sieben zeitlich nächsten Messtage einer Quelle werden gleich gewichtet.
+
+Zeitnahe Daten haben Vorrang. Bei einem älteren Ausgangsbefund kommen zunächst andere Werte vor Behandlungsbeginn infrage. Spätere Werte ergeben lediglich ein Rechenbeispiel. Die Zeitfenster und die Zahl der Tage sind Auswahlhilfen der App. Das Ersatzverfahren ist keine validierte Umrechnung in Praxisblutdruck. Das Ergebnis ist als Schätzung markiert und gibt kein automatisches LDL-Ziel für die übrige App vor. Individuelle Ziele und manuell ausgewählte Praxiswerte bleiben erhalten.

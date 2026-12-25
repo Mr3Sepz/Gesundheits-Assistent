@@ -71,3 +71,11 @@ Die Risikoregion ist Deutschland (moderat). Die App verwendet die publizierten K
 Für die automatische Auswahl verlangt die App Gesamtcholesterin und HDL am gleichen Tag. Sie sucht einen als Praxiswert gekennzeichneten Blutdruck und gegebenenfalls HbA1c und eGFR in einem Fenster von 90 Tagen vor und nach dem Befund. Das Fenster ist eine Auswahlhilfe der App. Der zuletzt an diesem Tag gültige Raucherstatus kommt aus „Zigaretten pro Tag“. Bei Therapie ist der Stichtag der unbehandelte Befund. Medikamentennamen liefern nur Vorschläge. Eine Behandlung muss im Profil angegeben oder ihr Beginn aus dem Plan gewählt werden.
 
 Die App speichert die Auswahl und das jeweils aktive Modell mit der letzten Risikoklasse lokal. Persönliche Angaben, Sicherungen und Messreihen gehören nie in das Repository.
+
+### Zusätzliche Risikofaktoren ab Version 1.5
+
+Die zweite Bewertungsstufe orientiert sich an Box 1 und den Empfehlungen zur Bildgebung im [ESC/EAS-Update 2025](https://doi.org/10.1093/eurheartj/ehaf190). Sie zeigt bei passenden SCORE2- oder SCORE2-OP-Werten einen Vergleich mit der nächsthöheren Klasse. Das ist eine Anzeigeentscheidung der App. Die Leitlinie enthält keinen pauschalen Aufschlag. Individueller LDL-Wert, ärztlich festgelegte Klasse und automatisches Ziel haben in dieser Reihenfolge Vorrang.
+
+Die App nutzt die letzten Lp(a)-Befunde je Einheit, Größe und Gewicht, Bewegungseinträge der letzten sieben Tage, hs-CRP und den Agatston-Score. Einzelmessungen und Lücken werden bei der Beurteilung einer dauerhaften Entzündung oder von Bewegungsmangel nicht als Beleg gewertet. Eine frühere Angabe zur familiären Vorbelastung muss wegen der abweichenden Altersgrenzen bestätigt werden.
+
+Für die FH-Verdachtsprüfung gelten die [DLCN-Kriterien der ESC/EAS 2019, Tabelle 12](https://doi.org/10.1093/eurheartj/ehz455). Pro Gruppe wird nur der höchste zutreffende Befund ausgewählt. Die App verwendet die LDL-Grundwerte in mg/dl mit Schwellen von 155, 191, 251 und 325. Ein nicht durchgeführter Gentest kann ausdrücklich angegeben werden. Unbekannte Antworten bleiben offen. Der Fragebogen ändert weder die FH-Angabe noch die klinische Risikoklasse automatisch.

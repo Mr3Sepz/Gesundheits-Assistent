@@ -70,7 +70,7 @@ val extraQuestions = linkedMapOf(
 )
 
 /** Aktuelle Hinweise ergänzen auch historische Scores, ohne deren Eingabedaten zu verändern. */
-class RiskReview(val r:Cardio, data:Map<String,List<Entry>>, cutoff:LocalDate?) {
+class RiskReview(val r:Cardio, private val data:Map<String,List<Entry>>, cutoff:LocalDate?) {
     private val answers=r.settings
     private fun last(id:String)=data[id]?.firstOrNull()
     val plaque=answers["plaque"].orEmpty()

@@ -93,7 +93,7 @@ fun RiskPage(s:AppState) {
             }
             if(r.percent!=null) {
                 Small(if(current==Method.LIFE) "Bis zum 80. Lebensjahr · kein automatisches LDL-Ziel" else "10-Jahres-Risiko · Herzinfarkt, Schlaganfall oder kardiovaskulärer Tod")
-                if(r.historical) Text("Historisches Ausgangsrisiko vor Behandlung · ${r.date?.format(dDate)}")
+                if(r.historical) Text("Historische Schätzung · Labor vor Lipidsenkung am ${r.date?.format(dDate)}")
                 else Small("Stichtag ${r.today.format(dDate)} · Labor vom ${r.date?.format(dDate)}")
             }
             if(current==Method.DM && r.percent!=null && r.tier!=Tier.of(r.percent!!,true))
@@ -188,7 +188,8 @@ fun RiskPage(s:AppState) {
                 if(c.type==T.PRESS && estimate!=null) {
                     Small("Blutdruck · ${estimate.source} · ${fmt(estimate.systolic,1)} mmHg systolisch")
                     Small("Messtage · "+estimate.days.joinToString(", ") { it.format(dDate) })
-                    Small("Jeder Messtag zählt gleich viel. Bei automatischer Auswahl wird das Fenster von 30 auf 90, 180 oder 365 Tage erweitert, bis zehn Messtage vorliegen. Nachtwerte zählen nicht einzeln.")
+                    Small("Jeder Messtag zählt gleich viel. Nachtwerte zählen nicht einzeln.")
+                    if(r.treated) Small("Automatische Auswahl · ±365 Tage um den Laborbefund, auch bei laufender Behandlung.")
                 } else Small("Verwendet · "+(c.selected?.let(::label) ?: "–"))
             }
             Btn("Messwertauswahl zurücksetzen",{updateRisk { clearPicks(it) }})
@@ -252,7 +253,20 @@ private fun GoalInfo(r:Cardio,u:MUnit) {
             Small("${r.method?.title} · ${fmt(r.percent!!,2)} % · Alter ${r.age} · ${if(r.p.male) "männlich" else "weiblich"} · Deutschland")
             if(r.method!=Method.LIFE) Small("Schwellen für moderat / hoch / sehr hoch · "+
                 (if(r.method==Method.DM) "5 / 10 / 20 %" else "2 / 10 / 20 %")+" · maßgeblich ist der ungerundete Score.")
-            r.pressureEstimate?.let { PressureInfo(it) }
+            r.pressureEstimate?.let { b ->
+                PressureInfo(b)
+                if(r.historical && r.settings["pick_"+T.PRESS]==null) {
+                    Small("±365 Tage um den Laborbefund · auch nach Beginn der Lipidsenkung. Änderungen der Blutdrucktherapie können den Mittelwert beeinflussen.")
+                }
+                Section("Verwendete Blutdruckmessungen (${b.records})") {
+                    Small("Der Mittelwert der systolischen Tagesmittel zählt. Jeder Tag hat das gleiche Gewicht.")
+                    b.measurements.groupBy { it.at.toLocalDate() }.forEach { (day,values) ->
+                        val mean=values.map { it.v1!! }.average()
+                        Small(day.format(dDate)+" · Ø "+fmt(mean,1)+" mmHg")
+                        Small(values.joinToString(" · ") { it.at.toLocalTime().withSecond(0).withNano(0).toString()+" Uhr – "+fmtShort(it.v1!!) })
+                    }
+                }
+            }
             r.panel?.let { Small("Gesamtcholesterin · "+Exporter.valueText(it)+" · "+it.at.format(dDate)) }
             r.choices.filter { it.type!=T.PRESS && it.selected!=null }.forEach { c ->
                 val e=c.selected!!

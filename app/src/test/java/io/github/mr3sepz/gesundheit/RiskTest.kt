@@ -50,12 +50,12 @@ class RiskTest {
         val start=cfg+("start" to date.minusDays(3).toString())
         val recent=daily.copy(at=now.minusDays(1))
         val example=Cardio(data+recent,p,start,now)
-        assertNull(example.percent)
+        assertNotNull(example.percent)
         assertNotNull(example.currentPressure)
         val earlier=daily.copy(at=now.minusDays(150))
         val previous=Cardio(data+earlier+recent,p,start,now)
         assertTrue(previous.pressureEstimate!!.outside)
-        assertEquals(listOf(earlier.at.toLocalDate()),previous.pressureEstimate!!.days)
+        assertEquals(listOf(earlier.at.toLocalDate(),recent.at.toLocalDate()),previous.pressureEstimate!!.days)
         assertTrue(previous.historical)
         assertNull(previous.auto)
         val office=sample.first { it.type==T.PRESS }.copy(at=now.minusDays(100))
@@ -209,5 +209,34 @@ class RiskTest {
         assertNull(yes.target)
         assertNotNull(yes.orientation)
         assertEquals(65.0,Cardio(sample,p,cfg+("sleep" to "yes")+("target" to "65"),now).range!!.high!!,.001)
+    }
+
+    @Test fun historicalFullWindowKeepsLastUntreatedPanel() {
+        val anchor=now.minusDays(500)
+        val labs=sample.filterNot { it.type==T.PRESS }.map { it.copy(at=anchor) }
+        val other=labs.filter { it.type!=T.SMOK }.flatMap {
+            listOf(it.copy(at=anchor.minusYears(2),v1=it.v1!!+10),
+                it.copy(at=anchor.plusDays(60),v1=it.v1!!-10))
+        }
+        fun day(d:Long,v:Double)=entry(T.PRESS,v).copy(at=anchor.plusDays(d),v2=70.0)
+        val raw=(1L..10L).map { day(it,120.0) } + listOf(day(-365,110.0),day(365,150.0),
+            day(365,130.0).copy(at=anchor.plusDays(365).plusHours(1)),
+            day(-366,200.0),day(366,210.0),day(40,190.0).copy(at=anchor.plusDays(40).withHour(2)))
+        val options=cfg+("start" to anchor.plusDays(2).toLocalDate().toString())
+        val r=Cardio(labs+other+raw,p.copy(bpTreatment=true),options,now)
+        val b=r.pressureEstimate!!
+        assertEquals(12,b.days.size)
+        assertEquals(13,b.records)
+        assertEquals(1450.0/12,b.systolic,.0001)
+        assertEquals(200.0,r.panel!!.v1!!,.001)
+        assertEquals(50.0,r.choices.first { it.type==T.HDL }.selected!!.v1!!,.001)
+        assertEquals(120.0,r.baseline!!,.001)
+        assertEquals(58,r.age)
+        assertTrue(r.historical)
+        assertNotNull(r.orientation)
+        assertNull(r.range)
+        val few=Cardio(labs+listOf(day(1,110.0),day(240,150.0)),p,options,now)
+        assertEquals(130.0,few.pressureEstimate!!.systolic,.001)
+        assertTrue(few.isEstimate)
     }
 }

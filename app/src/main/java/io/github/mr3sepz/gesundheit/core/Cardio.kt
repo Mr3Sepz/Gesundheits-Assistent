@@ -72,7 +72,7 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     val pending get() = method!=null && settings["method"]!=null && settings["method"]!=method?.name
     var pressureEstimate:RiskPressure? = null
         private set
-    val currentPressure by lazy { estimatePressure(byType,today,null,rules) }
+    val currentPressure by lazy { estimatePressure(byType,today,rules) }
     val oldPanel get() = !treated && date?.isBefore(today.minusDays(365))==true
     var singlePressure=false
         private set
@@ -168,17 +168,16 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         val cutoff=if(treated) start ?: anchor.plusDays(1) else null
         val office=all(T.PRESS).filter {
             it.attrs["cond"]=="DOCTOR" && usablePressure(it,rules) &&
-                abs(ChronoUnit.DAYS.between(bpAnchor,it.at.toLocalDate()))<=90 &&
-                (cutoff==null || it.at.toLocalDate()<cutoff)
+                abs(ChronoUnit.DAYS.between(bpAnchor,it.at.toLocalDate()))<=90
         }
         val chosen=pick(T.PRESS,"Praxiswert einzeln auswählen (±90 Tage)",office,false)
         val pinned=settings["pick_"+T.PRESS]!=null
         if(pinned && chosen==null) missing+="Ausgewählter Praxiswert nicht mehr verfügbar · bitte Auswahl zurücksetzen"
         else {
-            pressureEstimate=estimatePressure(byType,bpAnchor,cutoff,rules,if(pinned) chosen else null)
+            pressureEstimate=estimatePressure(byType,bpAnchor,rules,if(pinned) chosen else null,historical=treated)
         }
         val sys=pressureEstimate?.systolic
-        val bp=if(pinned) chosen else office.firstOrNull()
+        val bp=if(pinned) chosen else office.firstOrNull { cutoff==null || it.at.toLocalDate()<cutoff }
         val a=age ?: return
         if(a<18) { missing+="Ausgangsbefund aus dem Erwachsenenalter"; return }
         if(p.diabetes1) return
@@ -206,7 +205,7 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         val hd = pick(T.HDL,"HDL am gleichen Labortag",sameDay(T.HDL))?.v1
         if(tc!=null && hd!=null && (tc<=hd || hd<=0)) missing+="Plausible Cholesterinwerte"
         if(!pinned) {
-            if(pressureEstimate==null) missing+="Blutdruck innerhalb von 365 Tagen zum Stichtag"+if(treated) " vor der Behandlung" else " (keine reinen Nachtwerte)"
+            if(pressureEstimate==null) missing+="Blutdruck innerhalb von 365 Tagen zum Stichtag (keine reinen Nachtwerte)"
         }
         val smoking=pick(T.SMOK,"Raucherstatus am Stichtag",all(T.SMOK).filter { it.at.toLocalDate()<=stichtag }.take(1))?.v1
         if(method==null) missing+="Kein passendes Modell für dieses Alter"

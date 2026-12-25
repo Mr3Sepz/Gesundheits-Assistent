@@ -1,0 +1,88 @@
+package io.github.mr3sepz.gesundheit
+
+import io.github.mr3sepz.gesundheit.core.*
+import io.github.mr3sepz.gesundheit.data.Config
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.*
+import kotlin.math.exp
+
+class RiskTest {
+    private val now = LocalDateTime.of(2040,5,1,14,0)
+    private val date = now.toLocalDate()
+    private val p = Person(birth=date.minusYears(60))
+    private val cfg = mapOf("review" to "yes","ascvd" to "no","fh" to "no")
+    private fun entry(t:String,v:Double)=Entry(type=t,at=now.minusDays(10),v1=v)
+    private val sample=listOf(entry(T.TC,200.0),entry(T.HDL,50.0),entry(T.LDL,120.0),
+        entry(T.PRESS,130.0).copy(v2=80.0,attrs=mapOf("cond" to "DOCTOR")),entry(T.SMOK,0.0))
+
+    @Test fun referenceValues() {
+        val x=RiskInputs(60,true,false,120.0,6.0,1.3)
+        val y=x.copy(male=false)
+        assertEquals(6.323048,x.score2(),.00001)
+        assertEquals(3.874854,y.score2(),.00001)
+        assertEquals(10.376538,x.diabetes(50,31.0,exp(4.5)),.00001)
+        assertEquals(7.106731,y.diabetes(50,31.0,exp(4.5)),.00001)
+        val op=x.copy(age=73,systolic=150.0,hdl=1.4)
+        assertEquals(16.574060,op.older(),.00001)
+        assertEquals(12.042118,op.copy(male=false).older(),.00001)
+        assertEquals(23.64,RiskInputs(50,false,true,150.0,6.0,1.4).lifetime(),.006)
+    }
+
+    @Test fun categoriesAndConsent() {
+        assertEquals(Tier.LOW,Tier.of(1.999,false))
+        assertEquals(Tier.MODERATE,Tier.of(2.0,false))
+        assertEquals(Tier.LOW,Tier.of(4.99,true))
+        assertEquals(Tier.MODERATE,Tier.of(5.0,true))
+        assertEquals(Tier.HIGH,Tier.of(10.0,false))
+        assertEquals(Tier.VERY,Tier.of(20.0,false))
+        fun age(n:Long)=Cardio(sample,p.copy(birth=date.minusYears(n)),cfg,now)
+        assertNull(age(34).percent)
+        assertNotNull(age(35).percent)
+        assertNull(age(39).auto)
+        assertEquals(Method.STANDARD,age(40).method)
+        assertEquals(Method.STANDARD,age(69).method)
+        assertEquals(Method.OLDER,age(70).method)
+        assertNotNull(age(89).percent)
+        assertNull(age(90).percent)
+        val changed=Cardio(sample,p.copy(birth=date.minusYears(70)),cfg+("method" to "STANDARD"),now)
+        assertTrue(changed.pending)
+        assertNull(changed.percent)
+        assertNull(changed.auto)
+        assertNull(Cardio(sample.dropLast(1),p,cfg,now).percent)
+        assertNull(Cardio(sample,p,cfg+("pick_HDL" to "deleted"),now).percent)
+    }
+
+    @Test fun priorAndCurrent() {
+        val treated=p.copy(lipidTreatment=true)
+        assertNull(Cardio(sample,treated,cfg,now).percent)
+        val data=sample+sample.map { it.copy(at=now,v1=if(it.type==T.LDL) 60.0 else 20.0) }
+        val config=Config(risk=cfg+("start" to date.minusDays(5).toString())+("target" to "65"))
+        val restored=Config.fromJson(Json.obj(Json.write(config.toJson())))
+        val r=Cardio(data,treated,restored.risk,now)
+        assertEquals(config.risk,restored.risk)
+        assertTrue(r.historical)
+        assertNotNull(r.percent)
+        assertEquals(50.0,r.reduction!!,.001)
+        assertEquals(65.0,r.target!!,.001)
+        assertEquals("↑",r.range!!.flag(65.0))
+        assertEquals("✓",r.range!!.flag(64.9))
+        assertEquals(Tier.VERY,Cardio(emptyList(),p,cfg+("ascvd" to "yes"),now).tier)
+        assertEquals(Tier.HIGH,Cardio(sample,p.copy(kidney=true),cfg,now).let {
+            Cardio(sample+entry(T.EGFR,51.0),it.p,cfg,now).tier })
+    }
+
+    @Test fun dailyAndZoom() {
+        val track=DoseTrack("Alkohol","g",date,date.plusDays(2),mapOf(date to 0.0,date.plusDays(2) to 8.5),true)
+        assertNull(track.values[date.plusDays(1)])
+        assertNotNull(track.values[date])
+        assertEquals(0.0,track.plotValue(date.plusDays(1))!!,0.0)
+        assertNull(track.copy(alcohol=false).plotValue(date.plusDays(1)))
+        val base=Viewport(60.0,180.0)
+        val wide=base.vertical(base,.5,.5,0.0)
+        assertEquals(Viewport(0.0,240.0),wide)
+        assertEquals(base,wide.vertical(base,2.0,.5,0.0))
+        val lower=Viewport(0.0,10.0)
+        assertEquals(Viewport(0.0,20.0),lower.vertical(lower,.5,.5,0.0))
+    }
+}

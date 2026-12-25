@@ -100,7 +100,7 @@ class CoreTest {
         val p = Person(birth = LocalDate.of(1980, 1, 1), male = true, famDiabFar = true)
         val s = Snapshot(listOf(e(T.HEIGHT, 200.0), e(T.WEIGHT, 104.0), e(T.WAIST, 95.0), bp("2030-01-09T08:00", 150, 85)), now, p)
         assertEquals(26.0, s.bmi!!, 1e-9); assertEquals(2 + 1 + 3 + 2 + 1 + 3, s.findrisc!!.points); assertEquals(2, s.findrisc!!.level)
-        assertEquals(1, s.cardioRisk!!.level.coerceAtMost(1)); assertEquals(100 - 10.5 - 0.5 - 2 - 1.25, s.index!!, 1e-6)
+        assertNull(Cardio(s.past,p,emptyMap(),now).percent); assertEquals(100 - 10.5 - 0.5 - 2 - 1.25, s.index!!, 1e-6)
         val m = Messages.evaluate(s).map { it.code }; assertTrue("BP_2" in m); assertFalse("BP_CRISIS" in m)
         assertTrue("BP_CRISIS" in Messages.evaluate(Snapshot(listOf(bp("2030-01-10T08:00", 185, 100)), now, p)).map { it.code })
         assertNull(Snapshot(emptyList(), now, Person()).index)

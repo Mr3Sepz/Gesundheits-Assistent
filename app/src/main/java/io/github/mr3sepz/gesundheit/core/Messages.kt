@@ -83,7 +83,7 @@ object Messages {
         if (!p.diabetes) s.value(T.GLUC2H, 365)?.let { g -> if (g >= 200) add("G2_H", 2, "2-Stunden-Wert im Diabetesbereich", "Ab 200 mg/dl sollte das ärztlich abgeklärt werden.") else if (g >= 140) add("G2_P", 1, "2-Stunden-Wert erhöht", "Werte von 140 bis 199 mg/dl sprechen für eine gestörte Glukosetoleranz.$DOC") }
 
         // Blutfette
-        s.value(T.LDL)?.let { if (it >= 190) add("LDL_VH", 2, "LDL-Cholesterin stark erhöht", "Ab 190 mg/dl sollte auch eine erbliche Ursache geprüft werden.$DOC") else if (it > 115) add("LDL_H", 1, "LDL-Cholesterin über 115 mg/dl", "Welcher Zielwert für dich gilt, hängt vom gesamten Risiko ab.$DOC") }
+        s.value(T.LDL)?.let { if (it >= 190) add("LDL_VH", 2, "LDL-Cholesterin stark erhöht", "Ab 190 mg/dl sollte auch eine erbliche Ursache geprüft werden.$DOC") }
         if (s.value(T.LDL) == null) s.value(T.TC)?.let { if (it >= 240) add("TC_H", 2, "Gesamtcholesterin erhöht", "Lass LDL, HDL und Triglyceride einzeln bestimmen.$DOC") else if (it > 200) add("TC_B", 1, "Gesamtcholesterin leicht erhöht", "Aussagekräftiger sind die Einzelwerte LDL und HDL.") }
         s.value(T.HDL)?.let { if (it < if (p.male) 40 else 46) add("HDL_L", 1, "HDL-Cholesterin niedrig", "Bewegung und Nichtrauchen wirken sich günstig aus.") }
         s.value(T.TGC)?.let { when { it >= 880 -> add("TG_VH", 3, "Triglyceride sehr stark erhöht", "In diesem Bereich steigt das Risiko einer Bauchspeicheldrüsenentzündung. Hol zeitnah ärztlichen Rat."); it >= 200 -> add("TG_H", 2, "Triglyceride erhöht", "War die Blutabnahme nüchtern?$DOC"); it > 150 -> add("TG_B", 1, "Triglyceride grenzwertig", "Alkohol, Zucker und eine nicht nüchterne Blutabnahme können den Wert anheben.") } }

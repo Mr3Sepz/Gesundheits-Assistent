@@ -154,7 +154,15 @@ fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
                     parseNumber(text[m.id])?.let { v -> text[m.id] = m.unit(n).format(m.unit(un).toBase(v)) }
                     units[m.id] = n
                 }, Modifier.weight(1f)) }
-            if (!text[m.id].isNullOrBlank()) RangeButton(s.config,m,m.unit(un),at,old[m.id],refs)
+            if (m.id==T.LDL) {
+                val target = LocalRisk.current.range
+                val value = parseNumber(text[m.id])?.let { m.unit(un).toBase(it) }
+                TextButton({ nav.go(Screen.Risk) }) {
+                    Text("LDL-Ziel · "+(target?.label(m.unit(un)) ?: "Festlegen"),
+                        color=if(target!=null && value!=null) levelColor(if(target.flag(value)=="✓") 0 else 3) else MaterialTheme.colorScheme.primary)
+                }
+            }
+            if (!text[m.id].isNullOrBlank() && (m.id!=T.LDL || LocalRisk.current.range==null)) RangeButton(s.config,m,m.unit(un),at,old[m.id],refs)
         }
         if (cat == Cat.VITAMIN) TextButton({ more = !more }) { Text(if (more) "Weniger Vitamine zeigen" else "Weitere Vitamine zeigen") }
         val tc = parseNumber(text[T.TC]); val hdl = parseNumber(text[T.HDL]); if (cat == Cat.LIPID && tc != null && hdl != null && units[T.TC] == units[T.HDL] && tc > hdl) Catalog.get(T.TC)!!.unit(units[T.TC] ?: 0).let { Small("Daraus berechnet: Non-HDL-Cholesterin ${fmt(tc - hdl, it.decimals)} ${it.label}") }

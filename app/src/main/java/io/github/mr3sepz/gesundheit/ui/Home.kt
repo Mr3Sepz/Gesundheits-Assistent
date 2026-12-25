@@ -58,7 +58,10 @@ fun HomeTab(s: AppState, x: Snapshot, warnings: Int) {
             fun miss(vararg p: Pair<Boolean, String>) = p.filter { it.first }.joinToString(", ") { it.second }.let { if (it.isEmpty()) null else "Es fehlt: $it" }
             val w = x.value(T.WAIST) == null; val a = x.age == null
             Fact("Diabetes in 10 Jahren (FINDRISC)", x.findrisc?.let { "${it.points} Punkte" }, x.findrisc?.text ?: if (c.person.diabetes) "Bei bekanntem Diabetes nicht anwendbar" else miss(a to "Geburtsdatum", (x.bmi == null) to "Größe und Gewicht", w to "Taillenumfang"), x.findrisc?.level)
-            Fact("Herz-Kreislauf-Risiko", x.cardioRisk?.text, x.cardioRisk?.let { "Einordnung nach ESH/ESC-Matrix (2007)" } ?: miss(a to "Geburtsdatum", (x.bp == null) to "Blutdruck"), x.cardioRisk?.level)
+            val r = LocalRisk.current
+            Fact("Herz-Kreislauf-Risiko",r.summary,r.method?.title?.let { if(r.historical) "Ausgangsrisiko · $it" else it })
+            r.range?.let { Fact("LDL-Ziel", it.label(Catalog.get(T.LDL)!!.unit(c.unit(T.LDL)))) }
+            TextButton({ nav.go(Screen.Risk) }) { Text("Risiko und LDL-Ziel prüfen") }
             Fact("Metabolisches Syndrom", x.metabolic?.let { if (it) "Kriterien erfüllt" else "nicht erfüllt" }, if (x.metabolic == null) miss(a to "Geburtsdatum", w to "Taillenumfang") else "Kriterien der IDF", if (x.metabolic == true) 1 else null)
             TextButton({ nav.go(Screen.PersonData) }) { Text("Basisdaten bearbeiten") } }
         Panel("Ziele", onClick = { nav.go(Screen.Targets) }) {
@@ -98,7 +101,8 @@ fun MessagePage(m: Msg) {
     Page(m.title, nav::back) {
         Row(verticalAlignment = Alignment.CenterVertically) { Icon(icon(m.level), null, tint = levelColor(m.level)); Text(listOf("Information", "Hinweis", "Bitte beachten", "Dringend")[m.level], Modifier.padding(start = 8.dp), color = levelColor(m.level)) }
         Text(m.text, style = MaterialTheme.typography.bodyLarge)
-        Btn("Ist erledigt", { Store.config { it.copy(doneMsgs = it.doneMsgs + m.code) }; nav.back() }, Modifier.fillMaxWidth(), primary = true)
+        if(m.code.startsWith("RISK_")) Btn("Risiko und LDL-Ziel prüfen", { nav.back(); nav.go(Screen.Risk) }, primary=true)
+        if(!m.code.startsWith("RISK_MODEL")) Btn("Ist erledigt", { Store.config { it.copy(doneMsgs = it.doneMsgs + m.code) }; nav.back() }, Modifier.fillMaxWidth(), primary = true)
         Small("Die Meldung kommt wieder, falls der Grund wegfällt und später erneut auftritt.")
         Panel("Zurückstellen") { Field("Tage", days, { days = it }, number = true, error = if ((days.toLongOrNull() ?: 0) !in 1..365) "1 bis 365" else null); Btn("Zurückstellen", { days.toLongOrNull()?.takeIf { it in 1..365 }?.let { hide(it) } }) }
         Btn("Text teilen, z. B. mit der Praxis", { ctx.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, m.title + "\n\n" + m.text), "Teilen")) }, icon = Icons.Default.Share)

@@ -27,6 +27,7 @@ import kotlinx.coroutines.launch
 sealed interface Screen {
     data object New : Screen; data class Edit(val type: String, val entry: Entry? = null) : Screen; data class Panel(val cat: Cat, val at: LocalDateTime? = null) : Screen
     data object Plans : Screen; data object Vaccines : Screen; data class Shot(val entry: Entry? = null) : Screen; data class Plan(val plan: MedPlan?) : Screen
+    data object Risk : Screen
     data object Settings : Screen; data object PersonData : Screen; data object Targets : Screen; data object Compare : Screen
     data object Data : Screen; data object Import : Screen; data object Customs : Screen; data object Help : Screen; data object About : Screen; data class Message(val m: Msg) : Screen
 }
@@ -47,7 +48,12 @@ fun rememberNow(): LocalDateTime { var n by remember { mutableStateOf(LocalDateT
 @Composable
 fun Root(s: AppState) {
     val nav = remember { Nav() }
-    CompositionLocalProvider(LocalNav provides nav) {
+    val clock = rememberNow()
+    val risk = remember(s.entries,s.config.person,s.config.risk,clock) {
+        Cardio(s.entries,s.config.person,s.config.risk,clock)
+    }
+    if(s.loaded && s.error==null) ObserveRisk(risk)
+    CompositionLocalProvider(LocalNav provides nav, LocalRisk provides risk) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             if (!s.loaded) { Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }; return@Surface }
             if (!s.config.welcomed && s.error == null) { Welcome(s); return@Surface }
@@ -57,7 +63,7 @@ fun Root(s: AppState) {
             if (top == null) Main(s, nav) else key(nav.stack.size, top) { when (top) {
                 Screen.New -> NewEntry(s); is Screen.Edit -> EntryForm(s, top.type, top.entry); is Screen.Panel -> PanelForm(s, top.cat, top.at)
                 Screen.Plans -> PlansPage(s); Screen.Vaccines -> VaccinesPage(s); is Screen.Shot -> ShotForm(s, top.entry); is Screen.Plan -> PlanForm(s, top.plan); Screen.Settings -> SettingsPage(s); Screen.PersonData -> PersonPage(s); Screen.Targets -> TargetsPage(s)
-                Screen.Compare -> ComparePage(s); Screen.Data -> DataPage(s); Screen.Import -> ImportPage(s); Screen.Customs -> CustomsPage(s); Screen.Help -> HelpPage(); Screen.About -> AboutPage(); is Screen.Message -> MessagePage(top.m) } }
+                Screen.Risk -> RiskPage(s); Screen.Compare -> ComparePage(s); Screen.Data -> DataPage(s); Screen.Import -> ImportPage(s); Screen.Customs -> CustomsPage(s); Screen.Help -> HelpPage(); Screen.About -> AboutPage(); is Screen.Message -> MessagePage(top.m) } }
             s.error?.let { AlertDialog({ Store.clearError() }, { TextButton({ Store.clearError() }) { Text("OK") } }, title = { Text("Fehler") }, text = { Text(it) }) }
         }
     }
@@ -81,7 +87,8 @@ private data class Tab(val title: String, val icon: androidx.compose.ui.graphics
 @Composable
 private fun Main(s: AppState, nav: Nav) {
     val now = rememberNow(); val snap = remember(s.entries, s.config.person, now) { Snapshot(s.entries, now, s.config.person) }
-    val msgs = remember(snap) { Messages.evaluate(snap) }
+    val risk = LocalRisk.current
+    val msgs = remember(snap,risk) { Messages.evaluate(snap) + risk.alerts() }
     LaunchedEffect(msgs) { val gone = s.config.doneMsgs - msgs.map { it.code }.toSet(); if (gone.isNotEmpty()) Store.config { it.copy(doneMsgs = it.doneMsgs - gone) } }
     val visible = msgs.filter { visible(it, s.config, now) }
     val tabs = listOf(Tab("Übersicht", Icons.Default.Favorite), Tab("Tagebuch", Icons.AutoMirrored.Filled.MenuBook), Tab("Auswertung", Icons.AutoMirrored.Filled.ShowChart), Tab("Meldungen", Icons.Default.Notifications))

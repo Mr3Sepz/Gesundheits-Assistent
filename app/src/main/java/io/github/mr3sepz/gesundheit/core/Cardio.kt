@@ -1,0 +1,170 @@
+package io.github.mr3sepz.gesundheit.core
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+
+enum class Method(val title:String) {
+    LIFE("LIFE-CVD2"), STANDARD("SCORE2"), OLDER("SCORE2-OP"), DM("SCORE2-Diabetes"),
+    ASCVD("Gefäßerkrankung"), CKD("Nierenerkrankung"), FH("Familiäre Hypercholesterinämie"),
+    DAMAGE("Diabetes mit hohem Zusatzrisiko"), EXTREME("Stark erhöhter Einzelwert")
+}
+
+enum class Tier(val title:String, val limit:Double) {
+    LOW("Niedrig",116.0), MODERATE("Moderat",100.0), HIGH("Hoch",70.0), VERY("Sehr hoch",55.0);
+    companion object {
+        fun of(percent:Double, diabetes:Boolean) = when {
+            percent>=20 -> VERY
+            percent>=10 -> HIGH
+            percent>=(if(diabetes) 5 else 2) -> MODERATE
+            else -> LOW
+        }
+    }
+}
+
+data class Selection(val type:String, val label:String, val options:List<Entry>, val selected:Entry?)
+
+// Backups may change numeric row IDs. Never silently substitute a different sample for a pinned one.
+fun Entry.riskKey() = listOf(at,v1,v2).joinToString("|")
+
+class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>, now:LocalDateTime) {
+    val today = now.toLocalDate()
+    private val byType = entries.filter { it.at<=now && it.v1?.isFinite()==true }
+        .groupBy { it.type }.mapValues { (_,l) -> l.sortedByDescending { it.at } }
+    private fun all(type:String) = byType[type].orEmpty()
+    val missing = mutableListOf<String>()
+    val choices = mutableListOf<Selection>()
+    val modifiers = mutableListOf<String>()
+    val current = all(T.LDL).firstOrNull()
+    val individual = settings["target"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it>0 }
+    val treated = p.lipidTreatment || settings["start"]!=null || settings["prior"]!=null
+    private val start = settings["start"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val untreated = all(T.TC).filter { !treated || start?.let { d -> it.at.toLocalDate()<d } ?: (settings["prior"]==it.riskKey()) }
+    val panel = settings["prior"]?.let { key -> untreated.find { it.riskKey()==key } }
+        ?: if(settings["prior"]==null) untreated.firstOrNull { tc -> all(T.HDL).any { it.at.toLocalDate()==tc.at.toLocalDate() } } ?: untreated.firstOrNull() else null
+    val date = panel?.at?.toLocalDate()
+    val age = p.age(if(treated) date ?: today else today)
+    var baseline:Double? = null
+        private set
+    var method:Method? = null
+        private set
+    var tier:Tier? = null
+        private set
+    var percent:Double? = null
+        private set
+    val pending get() = method!=null && settings["method"]!=null && settings["method"]!=method?.name
+    val auto get() = tier?.limit?.takeUnless { pending || method==Method.DM && tier==Tier.LOW }
+    val target get() = individual ?: auto
+    val range get() = target?.let { LabRange(if(individual!=null) "Indiv" else "Auto",high=it,strictHigh=true) }
+    val reduction get() = baseline?.let { b -> current?.v1?.let { 100*(1-it/b) } }
+    val needsHalf get() = !pending && (tier==Tier.HIGH || tier==Tier.VERY)
+    val historical get() = treated && method in listOf(Method.STANDARD,Method.OLDER,Method.DM,Method.LIFE)
+    val summary get() = when {
+        pending -> "Modellwechsel bestätigen"
+        missing.isNotEmpty() -> "Angaben prüfen"
+        else -> listOfNotNull(tier?.title,percent?.let { fmt(it,2)+" %" }).joinToString(" · ")
+    }
+
+    private fun pick(type:String,label:String,options:List<Entry>,required:Boolean=true):Entry? {
+        val key=settings["pick_"+type]
+        val entry=if(key==null) options.firstOrNull() else options.find { it.riskKey()==key }
+        choices+=Selection(type,label,options,entry)
+        if(entry==null && required) missing+=label
+        return entry
+    }
+
+    init { assess() }
+
+    private fun assess() {
+        if(p.famCardio) modifiers+="Familiäre Vorbelastung"
+        if(settings["plaque"]=="yes") modifiers+="Gefäßablagerungen"
+        for(type in listOf(T.LPA_MG,T.LPA_NMOL)) all(type).firstOrNull()?.let { e ->
+            val limit=if(type==T.LPA_MG) 50.0 else 105.0
+            modifiers+="Lp(a) "+Exporter.valueText(e)+(if(e.v1!!>limit) " · Risikomodifikator" else "")
+        }
+        if(settings["review"]!="yes") missing+="Basisdaten und Erkrankungen bestätigen"
+        if(p.birth==null) missing+="Geburtsdatum"
+        if((p.age(today) ?: 18)<18) missing+="Nur für Erwachsene"
+        if(p.diabetes1 && p.diabetes2) missing+="Diabetestyp klären"
+        if(p.cardio && settings["ascvd"]==null) missing+="Art der Herz-Kreislauf-Erkrankung"
+        val confirmed = settings["ascvd"]=="yes"
+        val fh = settings["fh"]
+        val dmDamage = p.diabetes && settings["damage"]=="yes"
+        val gfrNow=all(T.EGFR).firstOrNull()?.v1
+        val acrNow=all(T.UACR).firstOrNull()?.v1
+        val severeDm = p.diabetes && (dmDamage || (gfrNow ?: 100.0)<45 ||
+            ((gfrNow ?: 100.0)<60 && (acrNow ?: 0.0)>=30) || (acrNow ?: 0.0)>300)
+        val direct = when {
+            confirmed -> Method.ASCVD
+            severeDm -> Method.DAMAGE
+            fh=="major" -> Method.FH
+            p.kidney && gfrNow!=null && gfrNow<30 -> Method.CKD
+            fh=="yes" -> Method.FH
+            p.kidney && !p.diabetes -> Method.CKD
+            else -> null
+        }
+        fun sameDay(type:String) = all(type).filter { date!=null && it.at.toLocalDate()==date }
+        val ldl = pick(T.LDL,"LDL-Ausgangswert",sameDay(T.LDL),false)?.v1
+        baseline=ldl?.takeIf { it>0 }
+        if(direct!=null) {
+            method=direct
+            if(direct==Method.CKD && (gfrNow==null || gfrNow>=60))
+                missing+="eGFR für die direkte Einstufung (unter 60), sonst ärztliches Ziel verwenden"
+            if(missing.isEmpty() && !pending) tier=if(confirmed || severeDm || fh=="major" || p.kidney && (gfrNow ?: 100.0)<30) Tier.VERY else Tier.HIGH
+            return
+        }
+        if(p.diabetes1) missing+="Typ-1-Diabetes – individuelles Ziel ärztlich klären"
+        if(p.diabetes2 && settings["damage"]==null) missing+="Diabetes-Risikofaktoren und Organschäden klären"
+        if(!p.diabetes && ((gfrNow ?: 100.0)<60 || (acrNow ?: 0.0)>=30))
+            missing+="Auffällige Nierenwerte ärztlich klären"
+        if(treated && start==null && settings["prior"]==null) missing+="Behandlungsbeginn oder bestätigter unbehandelter Befund"
+        if(panel==null) missing+="Gesamtcholesterin ohne Lipidsenker"
+        val tc = panel?.v1
+        val hd = pick(T.HDL,"HDL am gleichen Labortag",sameDay(T.HDL))?.v1
+        if(tc!=null && hd!=null && (tc<=hd || hd<=0)) missing+="Plausible Cholesterinwerte"
+        val anchor=date ?: today
+        // Pair measurements within a configurable selection of stored records, never use nocturnal averages.
+        fun around(type:String) = all(type).filter {
+            abs(ChronoUnit.DAYS.between(anchor,it.at.toLocalDate()))<=90 &&
+                (!treated || it.at.toLocalDate() < (start ?: anchor.plusDays(1)))
+        }.sortedBy { abs(ChronoUnit.DAYS.between(anchor,it.at.toLocalDate())) }
+        val bp=pick(T.PRESS,"Praxisblutdruck (±90 Tage)",around(T.PRESS).filter { it.attrs["cond"]=="DOCTOR" && it.v1!!>0 })
+        val smoking=pick(T.SMOK,"Raucherstatus am Stichtag",all(T.SMOK).filter { it.at.toLocalDate()<=anchor }.take(1))?.v1
+        val a=age ?: return
+        if(p.diabetes1) return
+        val extreme=(ldl ?: 0.0)>190 || (tc ?: 0.0)>310 || (bp?.v1 ?: 0.0)>=180 || (bp?.v2 ?: 0.0)>=110
+        method=when {
+            p.diabetes2 && a in 40..69 -> Method.DM
+            p.diabetes2 -> null
+            extreme -> Method.EXTREME
+            a in 35..39 -> Method.LIFE
+            a in 40..69 -> Method.STANDARD
+            a in 70..89 -> Method.OLDER
+            else -> null
+        }
+        if(method==null) missing+="Kein passendes Modell für dieses Alter"
+        val diagnosis=settings["diagnosis"]?.toIntOrNull()
+        var gfr:Double?=null
+        var a1c:Double?=null
+        if(method==Method.DM) {
+            if(diagnosis==null || diagnosis !in 0..a) missing+="Alter bei Diabetesdiagnose"
+            gfr=pick(T.EGFR,"eGFR (±90 Tage)",around(T.EGFR))?.v1
+            a1c=pick(T.A1C,"HbA1c (±90 Tage)",around(T.A1C))?.v1
+            if(gfr!=null && gfr<45 || a1c!=null && a1c<=0) missing+="Diabetes-Ausgangswerte prüfen"
+        }
+        if(missing.isNotEmpty() || pending || tc==null || hd==null || bp==null || smoking==null) return
+        if(method==Method.EXTREME) { tier=Tier.HIGH; return }
+        val x=RiskInputs(a,p.male,smoking>0,bp.v1!!,tc*.02586,hd*.02586)
+        val risk=when(method) {
+            Method.DM -> x.diabetes(diagnosis!!,a1c!!,gfr!!)
+            Method.STANDARD -> x.score2()
+            Method.OLDER -> x.older()
+            Method.LIFE -> x.lifetime()
+            else -> return
+        }
+        if(!risk.isFinite()) { missing+="Messwerte prüfen"; return }
+        percent=risk
+        if(method!=Method.LIFE) tier=Tier.of(risk,method==Method.DM)
+    }
+}

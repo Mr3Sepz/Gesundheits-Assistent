@@ -30,6 +30,7 @@ private object Sel { var drug by mutableStateOf<Pair<String,String>?>(null); var
 @Composable
 fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope(); val layer = rememberGraphicsLayer(); val bg = MaterialTheme.colorScheme.background
+    val ldlGoal=LocalRisk.current.range
     val chartable = Catalog.all.filter { it.kind in setOf(Kind.RESULT, Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
     val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || it.cat == Cat.PRESSURE) }
     val chosen = Sel.types[Sel.cat]?.filter { t -> metrics.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else metrics.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
@@ -73,7 +74,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             val pulse = shown.any { it.kind == Kind.PRESSURE }
             val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short.removePrefix("Blutdruck ") + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
             DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(if (shown.size > 1) 150.dp else 64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
-                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + Labs.label(it,s.config.unit(m.id)).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
+                listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + (if(m.id==T.LDL && ldlGoal!=null) ldlGoal.label(m.unit(s.config.unit(m.id)))+" "+ldlGoal.flag(it.v1 ?: 0.0) else Labs.label(it,s.config.unit(m.id))).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
@@ -104,7 +105,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                     return@forEach
                 }
                 val bands = if (Labs.numeric(metric)) samples.map { e ->
-                    val r = LabRange.decode(e.attrs["ref"])
+                    val r = if(metric.id==T.LDL && ldlGoal!=null) ldlGoal else LabRange.decode(e.attrs["ref"])
                     Band(e.at,r?.low?.let(unit::fromBase),r?.high?.let(unit::fromBase),r?.label(unit) ?: "Keine Referenz")
                 } else emptyList()
                 val series = ms.mapIndexed { i, m -> val un = m.unit(s.config.unit(m.id)); Series(m.short, x.series[i % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }) }

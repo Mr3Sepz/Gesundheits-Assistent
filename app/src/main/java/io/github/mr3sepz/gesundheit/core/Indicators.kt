@@ -38,9 +38,6 @@ class Snapshot(entries: List<Entry>, val now: LocalDateTime, val p: Person) {
     val cigarettes = value(T.SMOK)
     val dailyActive get() = p.activeWork || (activity(30) ?: 0.0) >= 30
 
-    private fun dyslipid() = p.lipidTreatment || (value(T.TC) ?: 0.0) > 190 || (value(T.LDL) ?: 0.0) > 115 || (value(T.TGC) ?: 0.0) > 150 ||
-        (value(T.HDL)?.let { it < if (p.male) 40 else 46 } ?: false)
-
     /** Metabolisches Syndrom nach den IDF-Kriterien: Bauchfett plus mindestens zwei weitere Merkmale. */
     val metabolic: Boolean? get() {
         if (age == null || age < 18) return null
@@ -67,25 +64,6 @@ class Snapshot(entries: List<Entry>, val now: LocalDateTime, val p: Person) {
         s += if (p.famDiabClose) 5 else if (p.famDiabFar) 3 else 0
         val (l, t) = when { s > 20 -> 4 to "Sehr hoch (etwa 1 von 2)"; s >= 15 -> 3 to "Hoch (etwa 1 von 3)"; s >= 12 -> 2 to "Mittel (etwa 1 von 6)"; s >= 7 -> 1 to "Leicht erhöht (etwa 1 von 25)"; else -> 0 to "Niedrig (etwa 1 von 100)" }
         return Score(s, l, t)
-    }
-
-    /** Einordnung nach der Risikomatrix aus Blutdruckbereich und Risikofaktoren (ESH/ESC 2007). */
-    val cardioRisk: Score? get() {
-        val b = bp ?: return null; val a = age ?: return null
-        if (a < 18) return null
-        val row = if (p.cardio || p.kidney) 3 else {
-            var f = 0
-            if (a > if (p.male) 55 else 65) f++
-            if ((cigarettes ?: 0.0) > 0) f++
-            if (dyslipid()) f++
-            if (p.famCardio) f++
-            if ((value(T.GLUC) ?: 0.0) > 101) f++
-            if ((value(T.WAIST) ?: 0.0) > if (p.male) 102 else 88) f++
-            if (p.organ || p.diabetes || metabolic == true || f >= 3) 2 else if (f > 0) 1 else 0
-        }
-        val m = arrayOf(intArrayOf(0, 0, 1, 2, 3), intArrayOf(1, 1, 2, 2, 4), intArrayOf(2, 3, 3, 3, 4), intArrayOf(4, 4, 4, 4, 4))
-        val l = m[row][Pressure.grade(b.sys, b.dia)]
-        return Score(l, l, listOf("Durchschnittlich", "Leicht erhöht", "Mäßig erhöht", "Hoch", "Sehr hoch")[l])
     }
 
     data class Part(val name: String, val minus: Double, val max: Double)

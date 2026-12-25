@@ -61,9 +61,10 @@ private fun EntryRow(e: Entry, c: Config, now: LocalDateTime, i: Int, onClick: (
             Text(if (m?.kind == Kind.PRESSURE || m?.kind == Kind.VALUE || m?.kind == Kind.DURATION) m.short else m?.name ?: e.type)
             val sub = listOfNotNull(Exporter.attrText(e).ifEmpty { null }, e.note.ifEmpty { null }).joinToString(" · ")
             if (sub.isNotEmpty()) Small(sub)
-            if (Labs.numeric(m)) Small(Labs.label(e,c.unit(e.type)))
+            if(e.type==T.LDL && LocalRisk.current.range!=null) Small("Ziel "+LocalRisk.current.range!!.label(m!!.unit(c.unit(e.type))))
+            else if (Labs.numeric(m)) Small(Labs.label(e,c.unit(e.type)))
             if (e.pending) Small(if (e.at > now) "Geplant" else if (e.at < now.minusMinutes(30)) "Überfällig – tippen zum Bestätigen" else "Jetzt fällig", levelColor(if (e.at > now) 0 else 3)) }
-        val g = when { e.type == T.PRESS -> Pressure.grade(e.v1 ?: 0.0, e.v2 ?: 0.0).takeIf { it > 0 }; Labs.numeric(m) -> LabRange.decode(e.attrs["ref"])?.takeIf { it.valid }?.let { if (it.flag(e.v1 ?: 0.0) == "✓") 0 else 3 }; else -> null }
+        val g = when { e.type==T.LDL && LocalRisk.current.range!=null -> if(LocalRisk.current.range!!.flag(e.v1 ?: 0.0)=="✓") 0 else 3; e.type == T.PRESS -> Pressure.grade(e.v1 ?: 0.0, e.v2 ?: 0.0).takeIf { it > 0 }; Labs.numeric(m) -> LabRange.decode(e.attrs["ref"])?.takeIf { it.valid }?.let { if (it.flag(e.v1 ?: 0.0) == "✓") 0 else 3 }; else -> null }
         Text(Exporter.valueText(e, c.unit(e.type)), Modifier.widthIn(max = 200.dp).padding(start = 12.dp), fontWeight = FontWeight.SemiBold, color = if (g != null) levelColor(g) else MaterialTheme.colorScheme.onSurface) }
     if (LocalLook.current == Look.MATERIAL) HorizontalDivider(Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
 }

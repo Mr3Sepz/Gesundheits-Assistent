@@ -55,6 +55,11 @@ object Catalog {
 
         *Labs.metrics.toTypedArray(),
         Metric(T.PHYSACT, "Körperliche Aktivität", Cat.LIFE, listOf(MUnit("min"), MUnit("h", 1 / 60.0, 2)), 0.0, 1440.0, Kind.DURATION, short = "Aktivität"),
+        Metric(T.ALCOHOL, "Alkohol pro Tag", Cat.LIFE, listOf(MUnit("g",1.0,2)), 0.0, 1000.0,
+            hint="Gesamtmenge reiner Alkohol in Gramm. 0 = alkoholfrei, – = keine Angabe.", short="Alkohol"),
+        Metric(T.A1C,"HbA1c",Cat.SUGAR,listOf(MUnit("mmol/mol",1.0,1), MUnit("%",0.09148,2,2.152)),1.0,300.0),
+        Metric(T.EGFR,"eGFR",Cat.SUGAR,listOf(MUnit("ml/min/1,73 m²",1.0,1)),0.1,300.0),
+        Metric(T.UACR,"Albumin/Kreatinin im Urin",Cat.SUGAR,listOf(MUnit("mg/g",1.0,2)),0.0,50000.0,short="UACR"),
         Metric(T.SMOK, "Zigaretten pro Tag (ab Datum)", Cat.LIFE, listOf(MUnit("pro Tag", 1.0, 1), MUnit("pro Woche", 7.0, 0)), 0.0, 200.0, hint = "Gilt ab dem Datum, bis du etwas Neues einträgst. 0 = rauchfrei", short = "Rauchen"),
         Metric(T.STOOL, "Stuhlgang", Cat.LIFE, listOf(MUnit("")), kind = Kind.STOOL),
         Metric(T.URINE, "Wasserlassen", Cat.LIFE, listOf(MUnit("")), kind = Kind.URINE),

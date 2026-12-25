@@ -51,16 +51,25 @@ class ChartGestureTest {
         val top=rule.onNodeWithContentDescription("Diagramm.",substring=true)
         val lower=rule.onNodeWithContentDescription("Tagesdosis laut Plan",substring=true)
         fun text(n: SemanticsNodeInteraction)=n.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
-        fun zoom(n: SemanticsNodeInteraction) {
+        fun zoom(n: SemanticsNodeInteraction, out: Boolean = false) {
             n.performScrollTo().performTouchInput {
                 val a=Offset(0f,height*.10f)
                 val b=Offset(0f,height*.30f)
-                pinch(center-a,center-b,center+a,center+b)
+                if(out) pinch(center-b,center-a,center+b,center+a) else pinch(center-a,center-b,center+a,center+b)
             }
             rule.waitForIdle()
         }
         val t=text(top)
         val l=text(lower)
+        zoom(top,true)
+        assertNotEquals(t,text(top))
+        assertEquals(l,text(lower))
+        zoom(lower,true)
+        assertNotEquals(l,text(lower))
+        top.performScrollTo().performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(t,text(top))
+        assertEquals(l,text(lower))
         zoom(top)
         val enlarged=text(top)
         assertNotEquals(t,enlarged)

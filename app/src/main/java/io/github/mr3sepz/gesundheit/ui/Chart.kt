@@ -50,7 +50,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
     }
     if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; var step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
-    val automatic = Viewport(y0,y1)
+    val automatic = Viewport(max(0.0,y0),y1)
     val upper = vertical ?: automatic
     y0 = upper.from
     y1 = upper.to
@@ -77,7 +77,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 view = view.change(full,zx,fx,dx)
                 if (zy!=1.0 || vertical!=null) {
                     val bounds = currentAuto
-                    val next = (vertical ?: bounds).change(bounds,zy,fy,dy,bounds.span/100)
+                    val next = (vertical ?: bounds).vertical(bounds,zy,fy,dy)
                     vertical = next.takeUnless { it==bounds }
                 }
             }) {
@@ -102,7 +102,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     val bottom = b.low?.let { py(it) } ?: h
                     if (until>from && bottom>top) drawRect(Color(0x282EAD59),Offset(from,top),Size(until-from,bottom-top))
                 }
-                near.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
+                refs.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(left+w - t.size.width - 6, py(r.value) - t.size.height)) }
                 data.forEach { s ->
                     fun line(p: List<Pair<LocalDateTime, Double>>) = Path().apply { view.clip(p.map { it.first.sec() to it.second }).forEachIndexed { i, (x, v) -> val o = Offset((left + (x - x0) / (x1 - x0) * w).toFloat(), py(v)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
@@ -125,18 +125,18 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             val base = Viewport(0.0,limit*1.12)
             val scale = lower ?: base
             val tick = niceStep(scale.span,3)
-            Text("Tagesdosis laut Plan · ${track.name} (${track.unit})",color=green,style=MaterialTheme.typography.titleSmall)
+            Text(if(track.alcohol) "Alkohol (g/Tag)" else "Tagesdosis laut Plan · ${track.name} (${track.unit})",color=green,style=MaterialTheme.typography.titleSmall)
             selectedDay?.let { d ->
-                val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: "Keine Planangabe"
+                val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else "Keine Planangabe"
                 val sample = pick?.second
                 val readings = if (sample==null) "" else data.mapNotNull { s ->
                     s.points.firstOrNull { it.first==sample }?.let { s.name+" "+fmtShort(it.second) }
                 }.joinToString(" · ")
                 Small(listOf(d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }
-            if (track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
+            if (!track.alcohol && track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
             Canvas(Modifier.fillMaxWidth().height(132.dp)
-                .semantics { contentDescription="Tagesdosis laut Plan, ${track.name} in ${track.unit}. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
+                .semantics { contentDescription=if(track.alcohol) "Alkohol in g. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." else "Tagesdosis laut Plan, ${track.name} in ${track.unit}. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
                 .pointerInput(full,track,series) { detectTapGestures(onDoubleTap={ reset() }) { o ->
                     val fraction = ((o.x-currentLeft)/(size.width-currentLeft-right)).coerceIn(0f,0.999999f)
                     val tapped = view.from+fraction*view.span
@@ -149,7 +149,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 } }
                 .plotGestures(full,left,right,28.dp) { zx,zy,fx,fy,dx,dy ->
                     view=view.change(full,zx,fx,dx)
-                    lower=(lower ?: base).change(base,zy,fy,dy,base.span/100)
+                    lower=(lower ?: base).vertical(base,zy,fy,dy)
                 }) {
                 val h = size.height-28.dp.toPx()
                 val w = size.width-left-right
@@ -175,7 +175,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     var day=x0.time().toLocalDate()
                     var connected=false
                     while (day<=x1.time().toLocalDate()) {
-                        val value=track.values[day]
+                        val value=track.plotValue(day)
                         val a=x(day.atStartOfDay().sec())
                         day=day.plusDays(1)
                         if (value==null) { connected=false; continue }
@@ -186,7 +186,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     drawPath(path,green,style=Stroke(2.dp.toPx()))
                 }
             }
-            Small("0 = Pause laut Plan · Lücke = keine eindeutige Angabe")
+            Small(if(track.alcohol) "– = keine Angabe (als 0 gezeichnet) · 0 g = alkoholfrei" else "0 = Pause laut Plan · Lücke = keine eindeutige Angabe")
         }
         Small("Mit zwei Fingern zoomen · Doppeltippen zum Zurücksetzen")
     }

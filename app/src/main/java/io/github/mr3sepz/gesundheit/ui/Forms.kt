@@ -24,11 +24,11 @@ fun NewEntry(s: AppState) {
     @Composable fun metric(id: String, i: androidx.compose.ui.graphics.vector.ImageVector) { val m = Catalog.get(id)!!; row(m.name, m.hint.ifEmpty { null }, i, Screen.Edit(id)) }
     Page("Neuer Eintrag", nav::back) {
         Panel("Blutdruck") { metric(T.PRESS, Icons.Default.Favorite); metric(T.PRESS_DAY, Icons.Default.LightMode); metric(T.PRESS_NIGHT, Icons.Default.DarkMode); metric(T.PRESS_24H, Icons.Default.Schedule) }
-        Panel("Blutwerte") { row("Galle / Leber", "Leberenzyme, Bilirubin, Antikörper und weitere", Icons.Default.Science, Screen.Panel(Cat.LIVER)); row("Blutfette (Lipide)", "LDL, HDL, Triglyceride, Gesamtcholesterin, Lp(a), ApoB", Icons.Default.WaterDrop, Screen.Panel(Cat.LIPID)); row("Vitamine", "Vitamin D, B12 und weitere", Icons.Default.Science, Screen.Panel(Cat.VITAMIN)); metric(T.GLUC, Icons.Default.Bloodtype); metric(T.GLUC2H, Icons.Default.Bloodtype) }
+        Panel("Blutwerte") { row("Galle / Leber", "Leberenzyme, Bilirubin, Antikörper und weitere", Icons.Default.Science, Screen.Panel(Cat.LIVER)); row("Blutfette (Lipide)", "LDL, HDL, Triglyceride, Gesamtcholesterin, Lp(a), ApoB", Icons.Default.WaterDrop, Screen.Panel(Cat.LIPID)); row("Vitamine", "Vitamin D, B12 und weitere", Icons.Default.Science, Screen.Panel(Cat.VITAMIN)); metric(T.GLUC, Icons.Default.Bloodtype); metric(T.GLUC2H, Icons.Default.Bloodtype); listOf(T.A1C,T.EGFR,T.UACR).forEach { metric(it,Icons.Default.Science) } }
         Panel("Medikamente") { row("Medikament genommen", "Einzelne Einnahme eintragen", Icons.Default.Medication, Screen.Edit(T.MED)); row("Medikamentenplan", "Einnahmezeiträume und optionale Erinnerungen", Icons.Default.Alarm, Screen.Plans) }
         Panel("Impfungen") { row("Impfung eintragen", "Impfstoff, Charge und nächster Termin", Icons.Default.Vaccines, Screen.Shot()); row("Impfübersicht", "Schutz, Termine und STIKO-Empfehlungen", Icons.Default.VerifiedUser, Screen.Vaccines) }
         Panel("Körper") { metric(T.WEIGHT, Icons.Default.MonitorWeight); metric(T.WAIST, Icons.Default.Straighten); metric(T.HEIGHT, Icons.Default.Height); metric(T.TEMP, Icons.Default.Thermostat); metric(T.FAT, Icons.Default.Percent); metric(T.WATER, Icons.Default.Percent) }
-        Panel("Alltag") { metric(T.PHYSACT, Icons.Default.DirectionsRun2); metric(T.SMOK, Icons.Default.SmokingRooms); if (s.config.stool) { metric(T.STOOL, Icons.Default.Wc); metric(T.URINE, Icons.Default.Wc) }; metric(T.NOTE, Icons.Default.EditNote) }
+        Panel("Alltag") { metric(T.ALCOHOL, Icons.Default.LocalBar); metric(T.PHYSACT, Icons.Default.DirectionsRun2); metric(T.SMOK, Icons.Default.SmokingRooms); if (s.config.stool) { metric(T.STOOL, Icons.Default.Wc); metric(T.URINE, Icons.Default.Wc) }; metric(T.NOTE, Icons.Default.EditNote) }
         Panel("Eigene Felder") { Catalog.custom.forEach { metric(it.id, Icons.Default.Tune) }; NavRow("Eigenes Feld anlegen", "Beliebiger Wert mit eigener Einheit", Icons.Default.Add) { nav.back(); nav.go(Screen.Customs) } }
     }
 }
@@ -57,7 +57,8 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
     val dur = (parseNumber(hh.ifBlank { "0" }) ?: -1.0) * 60 + (parseNumber(mm.ifBlank { "0" }) ?: -10000.0)
     var dose by remember { mutableStateOf(e?.v1?.takeIf { it > 0 && type == T.MED }?.let { fmtShort(it) } ?: "") }; var amount by remember { mutableStateOf(e?.v2?.let { fmtShort(it) } ?: "1") }
     val future = at > LocalDateTime.now().plusMinutes(5) && !(avg && at.toLocalDate() <= now.toLocalDate()) && !(type == T.MED && attrs["status"] == Med.SCHEDULED)
-    val ok = !future && when (m.kind) { Kind.PRESSURE -> base.first != null && dia.first != null && base.first!! > dia.first!! && pulse.second == null; Kind.VALUE -> base.first != null; Kind.DURATION -> dur in 1.0..1440.0
+    val duplicate = type == T.ALCOHOL && s.entries.any { it.type == type && it.at.toLocalDate()==at.toLocalDate() && it.id != e?.id }
+    val ok = !duplicate && !future && when (m.kind) { Kind.PRESSURE -> base.first != null && dia.first != null && base.first!! > dia.first!! && pulse.second == null; Kind.VALUE -> base.first != null; Kind.DURATION -> dur in 1.0..1440.0
         Kind.MEDICATION -> !attrs["name"].isNullOrBlank() && Med.fraction(amount) != null && (dose.isBlank() || parseNumber(dose) != null); Kind.NOTE -> note.isNotBlank(); else -> true }
     fun build(): Entry { val x = (e ?: Entry(type = type, at = at)).copy(at = if (avg) Pressure.stamp(type, at.toLocalDate()) else at, note = note.trim(), attrs = attrs.filterValues { it.isNotEmpty() }.let { if (avg) it - "calc" - "n" - "full" else it }.toMap(), source = if (avg) "" else e?.source ?: "")
         return when (m.kind) { Kind.PRESSURE -> x.copy(v1 = base.first, v2 = dia.first, v3 = pulse.first); Kind.VALUE -> x.copy(v1 = base.first); Kind.DURATION -> x.copy(v1 = dur); Kind.MEDICATION -> x.copy(v1 = parseNumber(dose) ?: 0.0, v2 = Med.fraction(amount)); Kind.STOOL -> x.copy(v1 = i1.toDouble(), v2 = i2.toDouble()); else -> x.copy(v1 = i1.toDouble()) } }
@@ -67,8 +68,12 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
     Page(m.name, nav::back, actions = { if (e != null) IconButton({ del = true }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", ::save, primary = true) }) {
         if (e?.calculated == true) Panel { Text("Dieser Durchschnitt wurde aus ${e.attrs["n"]} Messungen berechnet. Speicherst du ihn hier, gilt er als von Hand eingetragen und wird nicht mehr automatisch aktualisiert.") }
         else if (m.hint.isNotEmpty()) Small(m.hint)
-        if (avg) DateField("Tag", at.toLocalDate(), { at = it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
+        if (avg || type==T.ALCOHOL) DateField("Tag", at.toLocalDate(), { at = if(type==T.ALCOHOL) it.atStartOfDay() else it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
         if (type == T.PRESS_NIGHT) Small("Gemeint ist der Tag, an dessen Abend die Nacht beginnt.")
+        if (duplicate) {
+            val existing=s.entries.first { it.type==type && it.at.toLocalDate()==at.toLocalDate() && it.id!=e?.id }
+            TextButton({ nav.back(); nav.edit(existing) }) { Text("Tageswert ${fmtShort(existing.v1 ?: 0.0)} g bearbeiten") }
+        }
         if (future) Text("Das Datum liegt in der Zukunft.", color = MaterialTheme.colorScheme.error)
         when (m.kind) {
             Kind.PRESSURE -> {
@@ -77,7 +82,7 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
                 Field("Puls (freiwillig)", c, { c = it }, number = true, suffix = "pro Minute", error = pulse.second)
                 if (type == T.PRESS) { Choice("Arm", listOf("" to "Keine Angabe") + Catalog.arms, attrs["arm"] ?: "", { attrs["arm"] = it }); Choice("Umstände", Catalog.conditions, attrs["cond"] ?: "RECOMMENDED", { attrs["cond"] = it }); Choice("Herzrhythmus", listOf("" to "Keine Angabe") + Catalog.rhythms, attrs["rhythm"] ?: "", { attrs["rhythm"] = it })
                     attrs["flag"]?.let { Small("Hinweis des Geräts: $it") }; attrs["act"]?.let { Small("Vor der Messung: $it") } } }
-            Kind.VALUE -> { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Field("Wert", a, { a = it }, Modifier.weight(1.4f), true, if (m.units.size == 1) u.label else null, if (tried) base.second else null)
+            Kind.VALUE -> { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Field(if(type==T.ALCOHOL && a.isBlank()) "Tageswert –" else "Wert", a, { a = it }, Modifier.weight(1.4f), true, if (m.units.size == 1) u.label else null, if (tried) base.second else null)
                 if (m.units.size > 1) Choice("Einheit", m.units.mapIndexed { i, x -> i to x.label }, unit, { n -> parseNumber(a)?.let { v -> a = num(m.unit(n).fromBase(u.toBase(v)), m.unit(n).decimals) }; unit = n }, Modifier.weight(1f)) } }
             Kind.DURATION -> { Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Field("Stunden", hh, { hh = it }, Modifier.weight(1f), true); Field("Minuten", mm, { mm = it }, Modifier.weight(1f), true) }; if (tried && dur !in 1.0..1440.0) Text("Bitte zwischen 1 Minute und 24 Stunden.", color = MaterialTheme.colorScheme.error); Small("Gemeint ist Bewegung, die dich leicht außer Atem bringt.") }
             Kind.STOOL -> { Choice("Beschaffenheit", Catalog.stool.mapIndexed { i, t -> i to t }, i1, { i1 = it }); Choice("Menge", Catalog.amount.mapIndexed { i, t -> i to t }, i2, { i2 = it }) }

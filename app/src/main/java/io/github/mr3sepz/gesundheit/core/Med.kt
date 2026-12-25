@@ -130,7 +130,9 @@ object Med {
 
 /** Eine Auswahl umfasst nur gleichnamige Pläne mit derselben Einheit. */
 data class DoseTrack(val name: String, val unit: String, val from: LocalDate, val to: LocalDate,
-                     val values: Map<LocalDate, Double>)
+                     val values: Map<LocalDate, Double>, val alcohol: Boolean = false) {
+    fun plotValue(day: LocalDate) = values[day] ?: if (alcohol) 0.0 else null
+}
 
 object PlanView {
     fun matches(name: String, query: String): Boolean {

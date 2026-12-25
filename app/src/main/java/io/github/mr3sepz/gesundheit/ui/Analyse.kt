@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val alcoholKey = "" to "ALCOHOL"
 private object Sel { var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false) }
 
 @Composable
@@ -38,13 +39,17 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val choices = remember(s.plans) {
         s.plans.map { it.name.trim() to it.unit }.distinctBy { it.first.lowercase() to it.second }.sortedBy { it.first.lowercase() }
     }
-    val selection = Sel.drug?.takeIf { it in choices }
-    val track = remember(selection,s.plans,from,to,data) {
+    val selection = Sel.drug?.takeIf { it in choices || it==alcoholKey }
+    val track = remember(selection,s.plans,from,to,data,s.entries) {
         selection?.let { (name,unit) ->
             val start = if (from != LocalDate.MIN) from else
                 minOf(data.minOfOrNull { it.at.toLocalDate() } ?: to,
-                    s.plans.filter { it.name.trim().equals(name,true) }.minOfOrNull { it.start.toLocalDate() } ?: to)
-            if (start>to || data.isEmpty()) null else PlanView.track(s.plans,name,unit,start,to)
+                    if(selection==alcoholKey) s.entries.filter { it.type==T.ALCOHOL }.minOfOrNull { it.at.toLocalDate() } ?: to else s.plans.filter { it.name.trim().equals(name,true) }.minOfOrNull { it.start.toLocalDate() } ?: to)
+            if (start>to || data.isEmpty()) null else if(selection==alcoholKey) {
+                val values=s.entries.filter { it.type==T.ALCOHOL && it.at.toLocalDate() in start..to && it.v1!=null }
+                    .sortedBy { it.at }.associate { it.at.toLocalDate() to it.v1!! }
+                DoseTrack("Alkohol","g",start,to,values,true)
+            } else PlanView.track(s.plans,name,unit,start,to)
         }
     }
     val view: @Composable () -> Unit = {
@@ -72,8 +77,8 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
-        if (choices.isNotEmpty() && shown.any { it.kind != Kind.RESULT }) {
-            Choice("Medikament einblenden",listOf<Pair<Pair<String,String>?,String>>(null to "Keines") +
+        if (shown.any { it.kind != Kind.RESULT }) {
+            Choice("Zweite Y-Achse",listOf<Pair<Pair<String,String>?,String>>(null to "Keine",alcoholKey to "Alkohol (g/Tag)") +
                 choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") },
                 selection,{ Sel.drug=it })
         }
@@ -86,7 +91,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value, it.label, x.series[it.series]) } else emptyList()
                 Block("Blutdruck", series, refs, "mmHg",track=track)
                 val p = shown.mapIndexed { i, m -> Series(if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck "), x.series[(i * 2 + 3) % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v3?.let { e.at to it } }) }
-                if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute")
+                if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute",track=track)
             } else shown.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
                 val metric = ms.first()
                 val unit = metric.unit(s.config.unit(metric.id))
@@ -108,7 +113,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
             }
         }
-        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
+        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
             else { val v = l.mapNotNull { it.v1 }; Text("Durchschnitt ${u.format(v.average())} ${u.label} aus ${v.size} Werten"); Small("Kleinster ${u.format(v.min())}, größter ${u.format(v.max())}") } } }
         Spacer(Modifier.height(24.dp))
@@ -124,7 +129,7 @@ private fun refs(s: AppState, m: Metric, now: LocalDateTime): List<RefLine> {
 private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList(),track: DoseTrack? = null) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(title, fontWeight = FontWeight.SemiBold)
     if (series.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { series.filter { it.points.isNotEmpty() }.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(12.dp)) { drawCircle(it.color); }; Small(it.name + if (it.hollow) " (gestrichelt)" else "", modifier = Modifier.padding(start = 6.dp)) } } }
-    LineChart(series, refs, unit, Sel.trend,bands=bands,track=track) }
+    LineChart(series, refs, unit, Sel.trend && title!="Alkohol",bands=bands,track=track) }
 
 @Composable
 fun ComparePage(s: AppState) {

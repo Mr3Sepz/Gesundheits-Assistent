@@ -53,7 +53,12 @@ class ChartGestureTest {
         } }
         rule.onNodeWithText("Keine Berechnung möglich").assertDoesNotExist()
         rule.onNodeWithText("Eingeschränkte Aussagekraft").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText("Vergleichswert zur Schätzung",substring=true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Auto (Orientierung)",substring=true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("LDL-Ziel erklären").performScrollTo().performClick()
+        rule.onNodeWithText("So entsteht dein LDL-Ziel").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithContentDescription("LDL-Erklärung schließen").performScrollTo().performClick()
+        rule.onNodeWithText("So entsteht dein LDL-Ziel").assertDoesNotExist()
+        rule.onNodeWithText("Mit Apnoe",substring=true).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun riskPageListsMissingData() {

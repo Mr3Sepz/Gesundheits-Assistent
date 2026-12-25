@@ -35,7 +35,7 @@ class RiskTest {
         assertNull(r.target)
         assertNotNull(r.referenceLimit)
         assertEquals(65.0,Cardio(data,p,cfg+("target" to "65"),now).target!!,.001)
-        assertFalse(Cardio(data+sample,p,cfg,now).isEstimate)
+        assertEquals(2,Cardio(data+sample,p,cfg,now).pressureEstimate!!.days.size)
         assertNull(Cardio(data,p,cfg+("pick_PRESS" to "removed"),now).percent)
         assertNull(Cardio(data.filterNot { it.type==T.HDL },p,cfg,now).percent)
     }
@@ -50,17 +50,16 @@ class RiskTest {
         val start=cfg+("start" to date.minusDays(3).toString())
         val recent=daily.copy(at=now.minusDays(1))
         val example=Cardio(data+recent,p,start,now)
-        assertTrue(example.isEstimate)
-        assertTrue(example.pressureEstimate!!.later)
-        assertFalse(example.historical)
+        assertNull(example.percent)
+        assertNotNull(example.currentPressure)
         val earlier=daily.copy(at=now.minusDays(150))
         val previous=Cardio(data+earlier+recent,p,start,now)
         assertTrue(previous.pressureEstimate!!.outside)
-        assertFalse(previous.pressureEstimate!!.later)
+        assertEquals(listOf(earlier.at.toLocalDate()),previous.pressureEstimate!!.days)
         assertTrue(previous.historical)
         assertNull(previous.auto)
         val office=sample.first { it.type==T.PRESS }.copy(at=now.minusDays(100))
-        assertFalse(Cardio(data+office,p,cfg,now).isEstimate)
+        assertTrue(Cardio(data+office,p,cfg,now).isEstimate)
         assertTrue(Cardio(data+office.copy(at=office.at.minusDays(1)),p,cfg,now).isEstimate)
     }
 
@@ -166,5 +165,42 @@ class RiskTest {
         assertEquals(base,wide.vertical(base,2.0,.5,0.0))
         val lower=Viewport(0.0,10.0)
         assertEquals(Viewport(0.0,20.0),lower.vertical(lower,.5,.5,0.0))
+    }
+
+    @Test fun expandWindowAndKeepDaysEqual() {
+        val raw=(1..12).map { entry(T.PRESS,120.0).copy(at=now.minusDays(it*6L)) }
+        val data=sample+raw+raw.first().copy(v1=144.0)+raw.first().copy(at=now.minusDays(120),v1=180.0)
+        val r=Cardio(data,p,cfg,now)
+        assertEquals(12,r.pressureEstimate!!.days.size)
+        assertEquals(13,r.pressureEstimate!!.records)
+        assertEquals(121.0,r.pressureEstimate!!.systolic,.001)
+        assertNotNull(r.orientation)
+        assertNull(r.range)
+        val few=Cardio(sample+raw.take(4),p,cfg,now)
+        assertEquals(4,few.pressureEstimate!!.days.size)
+        assertNotNull(few.percent)
+        assertTrue(few.isEstimate)
+        val office=raw.map { it.copy(attrs=mapOf("cond" to "DOCTOR")) }
+        val complete=Cardio(sample+office,p,cfg,now)
+        assertNotNull(complete.range)
+        val historical=Cardio(sample+office,p,cfg+("start" to date.toString()),now)
+        assertTrue(historical.historical)
+        assertNull(historical.range)
+        assertNotNull(historical.orientation)
+    }
+
+    @Test fun directAndSleep() {
+        val direct=Cardio(listOf(entry(T.LDL,196.0)),p,cfg,now)
+        assertEquals(Method.EXTREME,direct.method)
+        assertEquals(70.0,direct.target!!,.001)
+        assertTrue(direct.reason.contains("LDL"))
+        val yes=Cardio(sample,p,cfg+("sleep" to "yes"),now)
+        val no=Cardio(sample,p,cfg+("sleep" to "no"),now)
+        assertEquals(yes.range,no.range)
+        assertEquals(yes.percent,no.percent)
+        assertEquals(Tier.HIGH,yes.review.apnoeaExample)
+        assertNull(yes.target)
+        assertNotNull(yes.orientation)
+        assertEquals(65.0,Cardio(sample,p,cfg+("sleep" to "yes")+("target" to "65"),now).range!!.high!!,.001)
     }
 }

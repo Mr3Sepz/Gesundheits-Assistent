@@ -1,6 +1,11 @@
 package io.github.mr3sepz.gesundheit.ui
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.*
 import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.data.*
@@ -18,7 +23,7 @@ fun ObserveRisk(r:Cardio) {
     LaunchedEffect(r) {
         val method=r.method?.name ?: return@LaunchedEffect
         if(r.pending || r.missing.isNotEmpty()) return@LaunchedEffect
-        val tier=if(r.isEstimate) r.settings["tier"] ?: "NONE" else r.tier?.name ?: "NONE"
+        val tier=if(r.isEstimate || r.historical) r.settings["tier"] ?: "NONE" else r.tier?.name ?: "NONE"
         if(r.settings["method"]==method && r.settings["tier"]==tier) return@LaunchedEffect
         updateRisk { old ->
             if(old!=r.settings) old else {
@@ -34,7 +39,7 @@ fun ObserveRisk(r:Cardio) {
 fun Cardio.alerts() = buildList {
     if(pending) add(Msg("RISK_MODEL_"+method?.name,1,"Modellwechsel erforderlich",
         "Bisher ${settings["method"]?.let { key -> Method.entries.find { it.name==key }?.title }}. Vorgesehen ist ${method?.title}. Bitte Angaben prüfen und Wechsel bestätigen. Das automatische Ziel pausiert."))
-    else if(!isEstimate && settings["changed"]!=null && tier!=null)
+    else if(!isEstimate && !historical && settings["changed"]!=null && tier!=null)
         add(Msg("RISK_CLASS_"+tier?.name,1,"Risikoklasse geändert","Neue Einstufung · ${tier?.title}. Die Änderung gilt bereits."))
     if(review.comparison!=null && clinical==null && individual==null)
         add(Msg("RISK_REVIEW",1,"LDL-Ziel überprüfen","Zusätzliche Risikofaktoren liegen vor. Bitte die Einstufung ärztlich besprechen. Der Vergleichswert wird nicht automatisch übernommen."))
@@ -78,19 +83,15 @@ fun RiskPage(s:AppState) {
                 Text("Keine Berechnung möglich")
                 r.missing.forEach { Small("• "+it) }
             }
-            if(r.isEstimate) {
-                val b=r.pressureEstimate!!
-                Text("Eingeschränkte Aussagekraft",color=levelColor(1))
-                Small("Zum Laborbefund fehlt ein passender Praxisblutdruck. Verwendet wurden ${b.source} mit systolisch ${fmt(b.systolic,1)} mmHg.")
-                Small("${b.days.first().format(dDate)} – ${b.days.last().format(dDate)} · ${b.days.size} Messtag(e) · ${b.records} Wert(e)")
-                if(b.outside) Small("Die Blutdruckdaten liegen außerhalb des Zeitfensters von ±90 Tagen.")
-                if(b.later) Text("Rechenbeispiel mit späteren Blutdruckwerten. Das damalige Risiko lässt sich daraus nicht sicher ableiten.")
-                Small("Die Schätzung dient zur Orientierung und setzt kein automatisches LDL-Ziel.")
+            if(r.percent!=null) r.pressureEstimate?.let { b ->
+                if(b.limited) Text("Eingeschränkte Aussagekraft",color=levelColor(1))
+                PressureInfo(b)
+                if(!b.office) Small("Diese Messart ersetzt den Praxisblutdruck nur näherungsweise.")
+                if(b.outside) Small("Enthält Messungen mit mehr als 90 Tagen Abstand zum Stichtag.")
             }
             if(r.percent!=null) {
                 Small(if(current==Method.LIFE) "Bis zum 80. Lebensjahr · kein automatisches LDL-Ziel" else "10-Jahres-Risiko · Herzinfarkt, Schlaganfall oder kardiovaskulärer Tod")
-                if(r.pressureEstimate?.later==true) Small("Unbehandelter Laborbefund · ${r.date?.format(dDate)}")
-                else if(r.historical) Text("Historisches Ausgangsrisiko vor Behandlung · ${r.date?.format(dDate)}")
+                if(r.historical) Text("Historisches Ausgangsrisiko vor Behandlung · ${r.date?.format(dDate)}")
                 else Small("Stichtag ${r.today.format(dDate)} · Labor vom ${r.date?.format(dDate)}")
             }
             if(current==Method.DM && r.percent!=null && r.tier!=Tier.of(r.percent!!,true))
@@ -99,15 +100,9 @@ fun RiskPage(s:AppState) {
             if(current==Method.EXTREME && r.historical) Small("Unbehandelter Ausgangsbefund · ${r.date?.format(dDate)}")
             if(cfg["changed"]!=null) TextButton({ set("changed","") }) { Text("Änderung zur Kenntnis genommen") }
         }
-        ModifierPanel(r,u)
         Panel("LDL-Cholesterin") {
             fun number(v:Double) = u.format(v)+" "+u.label
-            if(r.isEstimate && r.referenceLimit!=null) {
-                Text("Vergleichswert zur Schätzung · < "+number(r.referenceLimit!!))
-                Small("Kein bestätigter Zielwert")
-            } else Text("Auto · "+(r.auto?.let { "< "+number(it) } ?: "–"))
-            r.clinical?.let { Text("Indiv · ärztliche Klasse ${it.title} · < "+number(it.limit)) }
-            r.individual?.let { Text("Indiv · < "+fmtShort(u.fromBase(it))+" "+u.label+" (hat Vorrang)") }
+            GoalInfo(r,u)
             Text("Ausgangswert · "+(r.baseline?.let { number(it) } ?: "–"))
             r.current?.let { e ->
                 val v=e.v1!!
@@ -123,13 +118,27 @@ fun RiskPage(s:AppState) {
                 val ok=r.reduction!!>=50
                 Text(if(ok) "✓ Senkung erreicht" else "Senkung unter 50 %",color=levelColor(if(ok) 0 else 3))
             }
-            if(r.treated) Small("Senkung · "+(r.reduction?.let { fmt(it,1)+" %" } ?: "Ausgangs- oder Kontrollwert fehlt"))
+            if(r.treated || r.needsHalf) Small("Senkung · "+(r.reduction?.let { fmt(it,1)+" %" } ?: "Nicht prüfbar · Ausgangs- oder Kontrollwert fehlt"))
+            if(r.treated) {
+                Text("Aktueller Blutdruck",style=MaterialTheme.typography.titleMedium)
+                r.currentPressure?.let { PressureInfo(it) } ?: Small("Keine geeigneten Messungen im letzten Jahr")
+                Small("Aktuelle Messungen verändern das frühere Ausgangsrisiko nicht.")
+            }
+            Section("Alle LDL-Zielwerte vergleichen") {
+                Tier.entries.forEach { t ->
+                    Text(t.title+" · < "+number(t.limit))
+                    r.current?.v1?.let { Small(distanceText(it,t.limit,u)) }
+                    if(t>=Tier.HIGH) Small("Zusätzlich mindestens 50 % Senkung")
+                }
+                Small("Die Tabelle dient dem Vergleich. Die persönliche Festlegung bleibt unverändert.")
+            }
             var value by remember(r.individual,u) { mutableStateOf(r.individual?.let { fmtShort(u.fromBase(it)) }.orEmpty()) }
             val limit=parseNumber(value)?.let { u.toBase(it) }
             Field("Ärztlich festgelegtes Ziel unter",value,{value=it},number=true,suffix=u.label)
             Btn("Individuellen Zahlenwert speichern",{ set("target",limit.toString()) },enabled=limit!=null && limit>0 && limit<=1500)
             if(r.individual!=null) TextButton({ set("target","") }) { Text("Individuellen Zahlenwert entfernen") }
         }
+        ModifierPanel(r,u)
         Section("Verwendete Daten",r.missing.isNotEmpty()) {
             Text("Deutschland · moderate Risikoregion")
             Text((if(p.male) "Männlich" else "Weiblich")+" · Alter am Stichtag ${r.age ?: "–"}")
@@ -175,9 +184,9 @@ fun RiskPage(s:AppState) {
                     cfg["pick_"+c.type].orEmpty(),{set("pick_"+c.type,it)})
                 val estimate=r.pressureEstimate
                 if(c.type==T.PRESS && estimate!=null) {
-                    Small("Ersatz für fehlenden Praxiswert · ${estimate.source} · ${fmt(estimate.systolic,1)} mmHg systolisch")
+                    Small("Blutdruck · ${estimate.source} · ${fmt(estimate.systolic,1)} mmHg systolisch")
                     Small("Messtage · "+estimate.days.joinToString(", ") { it.format(dDate) })
-                    Small("Die bis zu sieben zeitlich nächsten Messtage zählen gleich viel. Nachtwerte werden nicht einzeln verwendet.")
+                    Small("Jeder Messtag zählt gleich viel. Bei automatischer Auswahl wird das Fenster von 30 auf 90, 180 oder 365 Tage erweitert, bis zehn Messtage vorliegen. Nachtwerte zählen nicht einzeln.")
                 } else Small("Verwendet · "+(c.selected?.let(::label) ?: "–"))
             }
             Btn("Messwertauswahl zurücksetzen",{updateRisk { clearPicks(it) }})
@@ -194,4 +203,77 @@ fun RiskPage(s:AppState) {
             Small("Schätzung zur Orientierung. Zielwert und Behandlung ärztlich besprechen. Medikamente nicht eigenständig ändern.")
         }
     }
+}
+
+@Composable
+private fun PressureInfo(b:RiskPressure) {
+    Text("${b.source} · ${fmt(b.systolic,1)} mmHg systolisch")
+    Small("${b.days.first().format(dDate)} – ${b.days.last().format(dDate)} · ${b.days.size} Messtag(e) · ${b.records} Wert(e)")
+    if(b.days.size<10) Small("Weniger als zehn Messtage · begrenzte Datenbasis")
+}
+
+private fun distanceText(value:Double,limit:Double,u:MUnit):String {
+    val delta=value-limit
+    if(delta==0.0) return "Genau auf der Grenze · Ziel erfordert einen niedrigeren Wert"
+    return fmtShort(kotlin.math.abs(delta)*u.factor)+" "+u.label+
+        (if(delta>0) " über der Grenze" else " unter der Grenze")
+}
+
+@Composable
+private fun GoalInfo(r:Cardio,u:MUnit) {
+    var open by remember { mutableStateOf(false) }
+    fun limit(n:Double)="< "+fmtShort(u.fromBase(n))+" "+u.label
+    val result=r.target ?: r.orientation
+    val source=when {
+        r.individual!=null || r.clinical!=null -> "Indiv"
+        r.orientation!=null -> "Auto (Orientierung)"
+        else -> "Auto"
+    }
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        Text("$source · "+(result?.let(::limit) ?: "–"),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+        IconButton(onClick={ open=!open }) {
+            Icon(Icons.Default.Info,if(open) "LDL-Erklärung schließen" else "LDL-Ziel erklären",tint=MaterialTheme.colorScheme.primary)
+        }
+    }
+    if(open) {
+        Text("So entsteht dein LDL-Ziel",style=MaterialTheme.typography.titleMedium)
+        when {
+            r.individual!=null -> Small("Der ärztlich festgelegte Zahlenwert hat Vorrang vor allen Risikoklassen.")
+            r.clinical!=null -> Small("Ärztlich festgelegte Klasse · ${r.clinical.title} → ${limit(r.clinical.limit)}")
+            r.pending -> Small("Die automatische Zuordnung wartet auf die Bestätigung des Modellwechsels.")
+            r.missing.isNotEmpty() -> Small("Für die Zuordnung fehlen Angaben · "+r.missing.joinToString(" · "))
+            r.referenceLimit==null -> Small("Aus diesem Ergebnis lässt sich kein automatisches LDL-Ziel ableiten.")
+        }
+        if(r.reason.isNotBlank()) Small("Direktes Kriterium · "+r.reason)
+        if(r.percent!=null) {
+            Small("${r.method?.title} · ${fmt(r.percent!!,2)} % · Alter ${r.age} · Deutschland")
+            if(r.method!=Method.LIFE) Small("Schwellen für moderat / hoch / sehr hoch · "+
+                (if(r.method==Method.DM) "5 / 10 / 20 %" else "2 / 10 / 20 %")+" · maßgeblich ist der ungerundete Score.")
+            r.pressureEstimate?.let { PressureInfo(it) }
+            r.panel?.let { Small("Gesamtcholesterin · "+Exporter.valueText(it)+" · "+it.at.format(dDate)) }
+            r.choices.filter { it.type!=T.PRESS && it.selected!=null }.forEach { c ->
+                val e=c.selected!!
+                Small(c.label+" · "+Exporter.valueText(e)+" · "+e.at.format(dDate))
+            }
+        }
+        r.referenceLimit?.let {
+            Small((if(r.historical) "Historische Klasse" else "Ermittelte Klasse")+" · ${r.tier?.title} → ${limit(it)}")
+            if(r.tier==Tier.HIGH || r.tier==Tier.VERY) Small("Zusätzlich ≥ 50 % Senkung · "+
+                (r.baseline?.let { b -> "halber Ausgangswert "+u.format(b/2)+" "+u.label } ?: "Ausgangswert fehlt"))
+        }
+        if(r.review.factors.isNotEmpty()) Small("Zur ärztlichen Einordnung · "+r.review.factors.joinToString(", "))
+        Small("ESC/EAS 2025 · Tabelle 3 und Box 1 · LDL-Ziele nach ESC/EAS 2019. Details unter Berechnungsgrundlage und Quellen.")
+    }
+    if(r.orientation!=null) Small("Nur zur Orientierung · kein aktuelles Ziel für Diagramme oder Meldungen. Risikoklasse ärztlich klären.")
+    if(result!=null) r.current?.let { Small("LDL vom "+it.at.format(dDate)+" · "+distanceText(it.v1!!,result,u)) }
+    val base=r.referenceLimit
+    val example=r.review.apnoeaExample
+    Text("Vergleich bei Schlafapnoe",style=MaterialTheme.typography.titleMedium)
+    Small("Ohne Apnoe · "+(base?.let(::limit) ?: "–"))
+    Small("Mit Apnoe · "+(example?.let { "evtl. "+limit(it.limit) } ?: base?.let(::limit) ?: "–"))
+    Small(when {
+        base==null -> "Keine vergleichbare automatische Einstufung."
+        example!=null -> "Beispiel für eine mögliche ärztliche Höherstufung. Kein fester Zuschlag oder automatischer Zielwechsel."
+        else -> "Keine eigene Zielvorgabe für Schlafapnoe."
+    })
 }

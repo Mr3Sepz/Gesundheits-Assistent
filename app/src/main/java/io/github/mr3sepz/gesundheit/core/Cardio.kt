@@ -55,7 +55,10 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     private val untreated = availablePanels.filter { !treated || start!=null || settings["prior"]==it.riskKey() }
     val panel = settings["prior"]?.let { key -> untreated.find { it.riskKey()==key } }
         ?: if(settings["prior"]==null) untreated.firstOrNull { tc -> all(T.HDL).any { it.at.toLocalDate()==tc.at.toLocalDate() } } ?: untreated.firstOrNull() else null
-    val date = panel?.at?.toLocalDate()
+    private val fallbackLdl=if(settings["prior"]==null && (!treated || start!=null))
+        all(T.LDL).firstOrNull { it.v1!!>0 && listOfNotNull(start,firstSuggestedDay).all { d -> it.at.toLocalDate()<d } }
+        else null
+    val date = panel?.at?.toLocalDate() ?: fallbackLdl?.at?.toLocalDate()
     val age = p.age(if(treated) date ?: today else today)
     val stichtag = if(treated) date ?: today else today
     var baseline:Double? = null
@@ -69,19 +72,23 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     val pending get() = method!=null && settings["method"]!=null && settings["method"]!=method?.name
     var pressureEstimate:RiskPressure? = null
         private set
-    val isEstimate get() = pressureEstimate!=null && percent!=null
-    val auto get() = referenceLimit?.takeUnless { isEstimate }
+    val currentPressure by lazy { estimatePressure(byType,today,null,rules) }
+    val isEstimate get() = pressureEstimate?.limited==true && percent!=null
+    var reason:String = ""
+        private set
+    val auto get() = referenceLimit?.takeUnless { isEstimate || historical }
     val referenceLimit get() = tier?.limit?.takeUnless { pending || method==Method.DM && tier==Tier.LOW }
+    val orientation get() = referenceLimit?.takeIf { auto==null && individual==null && clinical==null }
     val clinical = Tier.entries.find { it.name==settings["clinical"] }
-    val target get() = individual ?: clinical?.limit ?: auto
+    val target:Double? get() = individual ?: clinical?.limit ?: auto
     val review by lazy { RiskReview(this,byType,listOfNotNull(start,firstSuggestedDay).minOrNull()) }
     val range get() = target?.let { LabRange(if(individual!=null || clinical!=null) "Indiv" else "Auto",high=it,strictHigh=true) }
     val reduction get() = baseline?.let { b ->
         current?.takeIf { e -> date!=null && e.at.toLocalDate()>date && (start==null || e.at.toLocalDate()>=start) }
             ?.v1?.let { 100*(1-it/b) }
     }
-    val needsHalf get() = (clinical ?: tier?.takeUnless { isEstimate })?.let { it==Tier.HIGH || it==Tier.VERY } == true
-    val historical get() = treated && pressureEstimate?.later!=true && method in listOf(Method.STANDARD,Method.OLDER,Method.DM,Method.LIFE,Method.EXTREME)
+    val needsHalf get() = (clinical ?: tier?.takeUnless { isEstimate || historical })?.let { it==Tier.HIGH || it==Tier.VERY } == true
+    val historical get() = treated && method in listOf(Method.STANDARD,Method.OLDER,Method.DM,Method.LIFE,Method.EXTREME)
     val summary get() = when {
         pending -> "Modellwechsel bestätigen"
         missing.isNotEmpty() -> "Angaben prüfen"
@@ -90,7 +97,7 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
 
     private fun pick(type:String,label:String,options:List<Entry>,required:Boolean=true):Entry? {
         val key=settings["pick_"+type]
-        val entry=if(key==null) options.firstOrNull() else options.find { it.riskKey()==key }
+        val entry=if(key==null && type==T.PRESS) null else if(key==null) options.firstOrNull() else options.find { it.riskKey()==key }
         choices+=Selection(type,label,options,entry)
         if(entry==null && required) missing+=label
         return entry
@@ -126,6 +133,12 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         val ldl = pick(T.LDL,"LDL-Ausgangswert",sameDay(T.LDL),false)?.v1
         baseline=ldl?.takeIf { it>0 }
         if(direct!=null) {
+            reason=when(direct) {
+                Method.ASCVD -> "Gesicherte atherosklerotische Gefäßerkrankung (ASCVD)"
+                Method.FH -> if(fh=="major") "Familiäre Hypercholesterinämie mit weiterem Hauptrisikofaktor" else "Familiäre Hypercholesterinämie"
+                Method.CKD -> "Chronische Nierenerkrankung · eGFR ${gfrNow?.let { fmtShort(it) } ?: "–"} ml/min/1,73 m²"
+                else -> if(dmDamage) "Diabetes mit bestätigtem Zusatzrisiko" else "Diabetes mit schwerer Nierenbeteiligung · eGFR ${gfrNow ?: "–"} · UACR ${acrNow ?: "–"}"
+            }
             method=direct
             if(direct==Method.CKD && (gfrNow==null || gfrNow>=60))
                 missing+="eGFR für die direkte Einstufung (unter 60), sonst ärztliches Ziel verwenden"
@@ -140,29 +153,28 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         if(start!=null && (start>today || firstSuggestedDay!=null && start>firstSuggestedDay))
             missing+="Beginn der Behandlung prüfen – ersten Lipidsenker auswählen"
         if(treated && start==null && settings["prior"]==null) missing+="Behandlungsbeginn oder bestätigter unbehandelter Befund"
-        if(panel==null) missing+="Gesamtcholesterin ohne Lipidsenker"
         val tc = panel?.v1
-        val hd = pick(T.HDL,"HDL am gleichen Labortag",sameDay(T.HDL))?.v1
-        if(tc!=null && hd!=null && (tc<=hd || hd<=0)) missing+="Plausible Cholesterinwerte"
         val anchor=date ?: today
         // Zeitfenster für die Auswahl, kein klinischer Grenzwert.
         fun around(type:String) = all(type).filter {
             abs(ChronoUnit.DAYS.between(anchor,it.at.toLocalDate()))<=90 &&
                 (!treated || it.at.toLocalDate() < (start ?: anchor.plusDays(1)))
         }.sortedBy { abs(ChronoUnit.DAYS.between(anchor,it.at.toLocalDate())) }
-        val office=around(T.PRESS).filter { it.attrs["cond"]=="DOCTOR" && it.v1!! in 20.0..300.0 &&
-            !(rules.skipFlagged && !it.attrs["flag"].isNullOrBlank()) }
-        val bp=pick(T.PRESS,"Praxisblutdruck (±90 Tage)",office,false)
-        if(bp==null) {
-            if(settings["pick_"+T.PRESS]!=null) missing+="Ausgewählter Praxiswert nicht mehr verfügbar · bitte Auswahl zurücksetzen"
-            else {
-                val cutoff=if(treated) start ?: anchor.plusDays(1) else null
-                pressureEstimate=estimatePressure(byType,anchor,cutoff,rules)
-                if(pressureEstimate==null) missing+="Blutdruck · Praxiswert, Tagesmessung oder Tages-/24-h-Mittel. Nachtwerte allein reichen nicht aus."
-            }
+        val bpAnchor=if(treated) anchor else today
+        val cutoff=if(treated) start ?: anchor.plusDays(1) else null
+        val office=all(T.PRESS).filter {
+            it.attrs["cond"]=="DOCTOR" && usablePressure(it,rules) &&
+                abs(ChronoUnit.DAYS.between(bpAnchor,it.at.toLocalDate()))<=90 &&
+                (cutoff==null || it.at.toLocalDate()<cutoff)
         }
-        val sys=bp?.v1 ?: pressureEstimate?.systolic
-        val smoking=pick(T.SMOK,"Raucherstatus am Stichtag",all(T.SMOK).filter { it.at.toLocalDate()<=stichtag }.take(1))?.v1
+        val chosen=pick(T.PRESS,"Praxiswert einzeln auswählen (±90 Tage)",office,false)
+        val pinned=settings["pick_"+T.PRESS]!=null
+        if(pinned && chosen==null) missing+="Ausgewählter Praxiswert nicht mehr verfügbar · bitte Auswahl zurücksetzen"
+        else {
+            pressureEstimate=estimatePressure(byType,bpAnchor,cutoff,rules,if(pinned) chosen else null)
+        }
+        val sys=pressureEstimate?.systolic
+        val bp=if(pinned) chosen else office.firstOrNull()
         val a=age ?: return
         if(a<18) { missing+="Ausgangsbefund aus dem Erwachsenenalter"; return }
         if(p.diabetes1) return
@@ -176,6 +188,22 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
             a in 70..89 -> Method.OLDER
             else -> null
         }
+        if(method==Method.EXTREME) {
+            reason=when {
+                (ldl ?: 0.0)>190 -> "LDL über 190 mg/dl"
+                (tc ?: 0.0)>310 -> "Gesamtcholesterin über 310 mg/dl"
+                else -> "Stark erhöhter Praxisblutdruck · ${bp?.v1}/${bp?.v2} mmHg"
+            }
+            if(missing.isEmpty() && !pending) tier=Tier.HIGH
+            return
+        }
+        if(panel==null) missing+="Gesamtcholesterin ohne Lipidsenker"
+        val hd = pick(T.HDL,"HDL am gleichen Labortag",sameDay(T.HDL))?.v1
+        if(tc!=null && hd!=null && (tc<=hd || hd<=0)) missing+="Plausible Cholesterinwerte"
+        if(!pinned) {
+            if(pressureEstimate==null) missing+="Blutdruck innerhalb von 365 Tagen zum Stichtag"+if(treated) " vor der Behandlung" else " (keine reinen Nachtwerte)"
+        }
+        val smoking=pick(T.SMOK,"Raucherstatus am Stichtag",all(T.SMOK).filter { it.at.toLocalDate()<=stichtag }.take(1))?.v1
         if(method==null) missing+="Kein passendes Modell für dieses Alter"
         val diagnosis=settings["diagnosis"]?.toIntOrNull()
         var gfr:Double?=null
@@ -187,7 +215,6 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
             if(gfr!=null && gfr<45 || a1c!=null && a1c<=0) missing+="Diabetes-Ausgangswerte prüfen"
         }
         if(missing.isNotEmpty() || pending || tc==null || hd==null || sys==null || smoking==null) return
-        if(method==Method.EXTREME) { tier=Tier.HIGH; return }
         val x=RiskInputs(a,p.male,smoking>0,sys,tc*.02586,hd*.02586)
         val risk=when(method) {
             Method.DM -> x.diabetes(diagnosis!!,a1c!!,gfr!!)

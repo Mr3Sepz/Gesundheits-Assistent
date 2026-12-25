@@ -20,7 +20,8 @@ class ModifierTest {
         val plain=calc(emptyMap())
         val changed=calc(mapOf("plaque" to "yes"))
         assertEquals(Tier.MODERATE,plain.tier)
-        assertEquals(Tier.HIGH,changed.review.comparison)
+        assertNull(changed.review.comparison)
+        assertEquals(Tier.HIGH,changed.review.apnoeaExample)
         assertNull(plain.review.comparison)
         assertEquals(plain.percent,changed.percent)
         assertEquals(plain.target,changed.target)
@@ -35,7 +36,7 @@ class ModifierTest {
         assertEquals(70.0,assigned.target!!,.001)
         assertTrue(assigned.needsHalf)
         assertEquals("Indiv",assigned.range!!.source)
-        assertEquals(100.0,assigned.auto!!,.001)
+        assertEquals(100.0,assigned.referenceLimit!!,.001)
         assertEquals(68.0,calc(mapOf("clinical" to "HIGH","target" to "68")).target!!,.001)
     }
     @Test fun modifiersAreIndependent() {
@@ -61,12 +62,14 @@ class ModifierTest {
     @Test fun savedSelectionsSurviveZip() {
         val old=e(T.LDL,205.0).copy(id=18,at=now.minusDays(100))
         val values=mapOf("start" to now.minusDays(20).toLocalDate().toString(),"fh_ldl" to old.riskKey(),
-            "plaque" to "small","plaqueDate" to "2039-10-10","fh_gene" to "untested",
+            "plaque" to "small","plaqueNote" to "Test","sleep" to "no","plaqueDate" to "2039-10-10","fh_gene" to "untested",
             "fh_exam" to "0","fh_history" to "0","fh_family" to "0")
         val state=AppState(entries=labs+old,config=Config(person=adult,risk=cfg+values))
         val saved=Backup.parse(Backup.create(state))
         val r=Cardio(saved.entries,saved.config.person,saved.config.risk,now)
         assertEquals("2039-10-10",r.review.plaqueDate.toString())
+        assertEquals("Test",r.settings["plaqueNote"])
+        assertEquals("no",r.settings["sleep"])
         assertEquals(1,r.review.candidates.size)
         assertEquals(3,r.review.points)
         assertNull(calc(values).review.points)

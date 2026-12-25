@@ -55,6 +55,7 @@ object Catalog {
 
         *Labs.metrics.toTypedArray(),
         Metric(T.PHYSACT, "Körperliche Aktivität", Cat.LIFE, listOf(MUnit("min"), MUnit("h", 1 / 60.0, 2)), 0.0, 1440.0, Kind.DURATION, short = "Aktivität"),
+        Metric(T.WEAR,"Alarmnahe O₂-Ereignisse/Nacht",Cat.WEAR,listOf(MUnit("Ereignisse")),short="O₂-Ereignisse/Nacht"),
         Metric(T.ALCOHOL, "Alkohol pro Tag", Cat.LIFE, listOf(MUnit("g",1.0,2)), 0.0, 1000.0,
             hint="Gesamtmenge reiner Alkohol in Gramm. 0 = alkoholfrei, – = keine Angabe.", short="Alkohol"),
         Metric(T.HSCRP,"Hochsensitives CRP",Cat.LIPID,listOf(MUnit("mg/l",1.0,2)),0.0,2000.0,

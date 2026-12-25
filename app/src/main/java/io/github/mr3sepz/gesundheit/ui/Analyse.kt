@@ -77,8 +77,8 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + (if(m.id==T.LDL && ldlGoal!=null) ldlGoal.label(m.unit(s.config.unit(m.id)))+" "+ldlGoal.flag(it.v1 ?: 0.0) else Labs.label(it,s.config.unit(m.id))).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        view(); head(); Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
-        if (shown.any { it.kind != Kind.RESULT }) {
+        view(); head(); if(Sel.cat!=Cat.WEAR) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        if (Sel.cat!=Cat.WEAR && shown.any { it.kind != Kind.RESULT }) {
             Choice("Zweite Y-Achse",listOf<Pair<Pair<String,String>?,String>>(null to "Keine",alcoholKey to "Alkohol (g/Tag)") +
                 choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") },
                 selection,{ Sel.drug=it })
@@ -86,6 +86,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         val x = LocalExtra.current
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
+            else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0])
             else if (Sel.cat == Cat.PRESSURE) {
                 val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) (if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck ")) + " " else ""
                     listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
@@ -125,7 +126,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
             }
         }
-        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
+        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
             else { val v = l.mapNotNull { it.v1 }; Text("Durchschnitt ${u.format(v.average())} ${u.label} aus ${v.size} Werten"); Small("Kleinster ${u.format(v.min())}, größter ${u.format(v.max())}") } } }
         Spacer(Modifier.height(24.dp))
@@ -158,4 +159,31 @@ fun ComparePage(s: AppState) {
         r?.forEach { (n, rows) -> Panel(n) { if (two) Row { Spacer(Modifier.weight(1.6f)); listOf("Haupt", "Vergleich", "Unterschied").forEach { Small(it, modifier = Modifier.weight(1f)) } }
             rows.forEach { x -> Row { Text(x.label, Modifier.weight(1.6f), style = MaterialTheme.typography.bodyMedium); Text(x.a, Modifier.weight(1f), fontWeight = FontWeight.SemiBold); if (two) { Text(x.b, Modifier.weight(1f)); Text(x.diff, Modifier.weight(1f)) } } } } }
     }
+}
+
+@Composable
+internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Color) {
+    var info by remember { mutableStateOf(false) }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text("Alarmnahe O₂-Ereignisse/Nacht",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+        IconButton({ info=!info }) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
+    }
+    if(info) Panel("Experimentelles Monitoring") {
+        Small("Referenz · Median der 15 Messungen in den vorherigen 60 Sekunden. Beginn bei einem Abfall um mindestens 2 Prozentpunkte oder SpO₂ ≤ 93 %.")
+        Small("Ende bei mindestens 94 % und höchstens einem Prozentpunkt unter der ursprünglichen Referenz.")
+        Small("Alarmniveau · einmal ≤ 91 %. Fast-Alarmniveau · zweimal unmittelbar hintereinander ≤ 93 %. Pro Abfall zählt höchstens ein Ereignis.")
+        Small("Zusätzlich muss der Puls bis 20 Sekunden nach Ende mindestens 15 % über dem Ausgangsmedian liegen. Bewegung ist kein Ausschlussgrund.")
+        Small("Messlücken unterbrechen die Auswertung. Die Nacht zählt zum Morgen, mit Tageswechsel um 12 Uhr. Keine Schlafapnoe-Diagnostik.")
+    }
+    // Eine Linie verbindet nur direkt aufeinanderfolgende Messnächte.
+    val segments=remember(entries,color) {
+        val parts=mutableListOf<MutableList<Pair<LocalDateTime,Double>>>()
+        for(e in entries.sortedBy { it.at }) {
+            if(parts.lastOrNull()?.lastOrNull()?.first?.plusDays(1)!=e.at) parts.add(mutableListOf())
+            parts.last().add(e.at to e.v1!!)
+        }
+        parts.map { Series("WearO2",color,it) }
+    }
+    LineChart(segments,emptyList(),"Ereignisse",false)
+    Small("0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht")
 }

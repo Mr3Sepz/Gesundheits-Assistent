@@ -82,6 +82,11 @@ object Store {
 
     fun save(vararg e: Entry, delete: Set<Long> = emptySet()) = launch { write(e.toList(), delete); Reminders.schedule(app) }
     fun delete(ids: Set<Long>) = launch { write(emptyList(), ids); Reminders.schedule(app) }
+    suspend fun importWear(nights:List<Entry>) = withContext(io) {
+        val changes=WearO2.changes(nights,flow.value.entries)
+        if(changes.isNotEmpty()) write(changes,emptySet(),false)
+        changes.size
+    }
     suspend fun importAll(l: List<Entry>) = withContext(io) { write(l, emptySet()) }
 
     private fun launch(f: suspend () -> Unit) = scope.launch { try { f() } catch (x: Exception) { flow.value = flow.value.copy(error = "Speichern fehlgeschlagen: ${x.message}") } }

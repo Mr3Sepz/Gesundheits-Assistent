@@ -69,7 +69,7 @@ fun DataPage(s: AppState) {
             if (s.config.backupFolder != null) Choice("Häufigkeit", listOf(1 to "Täglich", 7 to "Wöchentlich", 30 to "Monatlich"), s.config.backupEvery, { d -> Store.config { it.copy(backupEvery = d) } })
             Btn(if (s.config.backupFolder == null) "Ordner wählen" else "Anderen Ordner wählen", { folder.launch(null) }, enabled = !busy); if (s.config.backupFolder != null) TextButton({ Store.config { it.copy(backupFolder = null, backupError = null) } }) { Text("Ausschalten") }; Small("Die letzten 10 automatischen Sicherungen bleiben erhalten.") }
         Panel("Export als Tabelle") { Text("Alle Einträge als CSV für Excel, LibreOffice oder die Arztpraxis. Eine Auswahl exportierst du im Tagebuch über den Filter und das Teilen-Symbol."); Btn("CSV speichern", { saveCsv.launch("gesundheit-${LocalDate.now()}.csv") }, Modifier.fillMaxWidth(), enabled = !busy, icon = Icons.Default.TableChart) }
-        Panel("Import von Geräten") { Text("Liest Tabellen (CSV, TSV, XLSX), z. B. aus Huawei Health. Tages-, Nacht- und 24-Stunden-Durchschnitt berechnet die App dabei selbst."); Btn("Tabelle importieren", { nav.go(Screen.Import) }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Default.FileOpen) }
+        Panel("Import von Geräten") { Text("Liest Tabellen (CSV, TSV, XLSX), z. B. aus WearO2 oder Huawei Health. Tages-, Nacht- und 24-Stunden-Durchschnitt berechnet die App dabei selbst."); Btn("Tabelle importieren", { nav.go(Screen.Import) }, Modifier.fillMaxWidth(), primary = true, icon = Icons.Default.FileOpen) }
         Panel("Alte App übernehmen") { Text("Wähle eine Sicherung aus „Health Assistant“ (.exp oder .zip). Vorhandene Einträge bleiben erhalten."); Btn("Sicherung der alten App wählen", { openOld.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy) }
     }
     msg?.let { AlertDialog({ msg = null }, { TextButton({ msg = null }) { Text("OK") } }, text = { Text(it) }) }
@@ -82,7 +82,26 @@ fun ImportPage(s: AppState) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val scope = rememberCoroutineScope()
     var bytes by remember { mutableStateOf<ByteArray?>(null) }; var file by remember { mutableStateOf("") }; var table by remember { mutableStateOf<Table?>(null) }; var p by remember { mutableStateOf(ImportProfile("", "")) }; var known by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var done by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf(false) }; var remember_ by remember { mutableStateOf(true) }
     fun load(b: ByteArray, d: Char? = null) { try { val t = TableReader.read(b, d); val hit = s.config.profiles.firstOrNull { Importer.matches(it, t) }; table = t; known = hit != null; p = (hit ?: Importer.suggest(t, file.substringBeforeLast('.').take(40).ifEmpty { "Neues Profil" })).copy(delimiter = d?.toString() ?: hit?.delimiter ?: ""); edit = p.maps.isEmpty(); err = null } catch (x: Exception) { table = null; err = x.message ?: "Die Datei lässt sich nicht lesen." } }
-    fun pick(u: Uri) { busy = true; scope.launch { try { val b = withContext(Dispatchers.IO) { Backup.read(ctx, u) }; file = ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Tabelle"; bytes = b; load(b) } catch (x: Exception) { err = x.message ?: "Die Datei lässt sich nicht öffnen." }; busy = false } }
+    var nights by remember { mutableStateOf<List<Entry>?>(null) }
+    fun pick(u: Uri) {
+        busy=true
+        bytes=null
+        table=null
+        nights=null
+        err=null
+        scope.launch {
+            try {
+                val (b,wear)=withContext(Dispatchers.IO) {
+                    val raw=Backup.read(ctx,u)
+                    val header=String(raw,0,minOf(raw.size,256),Charsets.UTF_8).substringBefore('\n')
+                    if(header.contains("Sauerstoff Stufe") && header.contains("Pulsfrequenz")) {
+                        val t=TableReader.read(raw)
+                        null to WearO2.read(t)
+                    } else raw to null
+                }
+                if(wear!=null) nights=wear
+                if(b!=null) {
+                    file = ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Tabelle"; bytes = b; load(b) } } catch (x: Exception) { err = x.message ?: "Die Datei lässt sich nicht öffnen." }; busy = false } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) pick(u) }
     LaunchedEffect(Shared.uri) { Shared.uri?.let { Shared.uri = null; done = null; pick(it) } }
     val profileFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch { try { val n = withContext(Dispatchers.IO) { ImportProfile.fromJson(Json.obj(String(Backup.read(ctx, u)))) }; Store.config { c -> c.copy(profiles = c.profiles.filter { it.name != n.name } + n) }; done = "Profil „${n.name}“ hinzugefügt." } catch (x: Exception) { err = "Das ist kein Importprofil." } } }
@@ -91,8 +110,29 @@ fun ImportPage(s: AppState) {
     Page("Tabelle importieren", nav::back, bottom = if (r != null) { { Btn(if (r.entries.isEmpty()) "Nichts zu importieren" else "${r.entries.size} Werte importieren", { busy = true; scope.launch { try { if (remember_) Store.configNow { c -> c.copy(profiles = c.profiles.filter { it.name != p.name } + p) }; Store.importAll(r.entries)
         val n = calc.groupingBy { it.type }.eachCount(); done = "${r.entries.size} Werte importiert." + (if (calc.isNotEmpty()) " Berechnet: ${n[T.PRESS_DAY] ?: 0} Tages-, ${n[T.PRESS_NIGHT] ?: 0} Nacht- und ${n[T.PRESS_24H] ?: 0} 24-Stunden-Durchschnitte." else "") + if (r.duplicates > 0) " ${r.duplicates} waren schon vorhanden." else ""; table = null } catch (x: Exception) { err = "Import fehlgeschlagen: ${x.message}" }; busy = false } }, primary = true, enabled = r.entries.isNotEmpty() && !busy) } } else null) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Btn(if (t == null) "Datei wählen" else "Andere Datei wählen", { done = null; open.launch(arrayOf("*/*")) }, primary = t == null, icon = Icons.Default.FileOpen); err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
-        if (t == null) { Text("Die App erkennt Spalten wie Datum, Systolisch oder Vitamin D selbst. Passt etwas nicht, ordnest du es von Hand zu. Das Ergebnis merkt sie sich als Profil für die nächste Datei.")
+        Btn(if (t == null) "Datei wählen" else "Andere Datei wählen", { done = null; open.launch(arrayOf("*/*")) }, primary = t == null && nights==null, enabled = !busy, icon = Icons.Default.FileOpen); err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
+        nights?.let { items ->
+            val changes=WearO2.changes(items,s.entries)
+            Panel("WearO2 · Vorschau") {
+                items.forEach { Small(it.at.format(dDate)+" · "+fmt(it.v1!!)+" alarmnahe O₂-Ereignisse") }
+                Small("Gespeichert werden nur die Anzahl pro Nacht und Ereignisdetails. Die Rohmessungen bleiben in deiner Datei.")
+                if(changes.isEmpty()) Text("Bereits importiert")
+                else Btn("Ins Tagebuch übernehmen",{
+                    busy=true
+                    scope.launch {
+                        try {
+                            val count=Store.importWear(items)
+                            done=if(count==0) "Bereits importiert" else "WearO2 · $count Nacht/Nächte gespeichert"
+                            nights=null
+                        } catch(x:Exception) { err="WearO2-Import fehlgeschlagen." }
+                        finally { busy=false }
+                    }
+                },primary=true,enabled=!busy)
+            }
+            return@Page
+        }
+        if (t == null) { Small("WearO2-CSV wird automatisch erkannt. Nur Ereignisdetails und die Anzahl pro Nacht werden übernommen.")
+            Text("Die App erkennt Spalten wie Datum, Systolisch oder Vitamin D selbst. Passt etwas nicht, ordnest du es von Hand zu. Das Ergebnis merkt sie sich als Profil für die nächste Datei.")
             if (s.config.profiles.isNotEmpty()) Panel("Gespeicherte Profile") { s.config.profiles.forEach { x -> Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(x.name); Small(x.maps.joinToString(", ") { Importer.targetName(it.target) }) }; IconButton({ Backup.share(ctx, "importprofil-${x.name.replace(Regex("[^A-Za-z0-9äöüÄÖÜß]+"), "-")}.json", "application/json", Json.write(x.toJson()).toByteArray()) }) { Icon(Icons.Default.Share, "Profil teilen") }; IconButton({ Store.config { c -> c.copy(profiles = c.profiles - x) } }) { Icon(Icons.Default.Delete, "Profil löschen") } } } }
             TextButton({ profileFile.launch(arrayOf("*/*")) }) { Text("Profil aus Datei laden") }; return@Page }
         Text("$file · ${t.rows.size} Zeilen", fontWeight = FontWeight.SemiBold)

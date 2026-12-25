@@ -30,7 +30,7 @@ object Importer {
         val (id, f) = split(t); val m = Catalog.get(id) ?: return t
         return if (m.kind == Kind.PRESSURE) m.short + ": " + listOf("systolisch", "diastolisch", "Puls")[f - 1] else m.name
     }
-    fun targets(): List<String> = Catalog.all.flatMap { m ->
+    fun targets(): List<String> = Catalog.all.filterNot { it.id==T.WEAR }.flatMap { m ->
         when (m.kind) { Kind.PRESSURE -> listOf(1, 2, 3).map { "${m.id}.$it" }; Kind.RESULT, Kind.VALUE, Kind.DURATION -> listOf(m.id); else -> emptyList() } } + textTargets.map { it.first }
     fun split(t: String): Pair<String, Int> = if (t.length > 2 && t[t.length - 2] == '.' && t.last() in '1'..'3') t.dropLast(2) to t.last().digitToInt() else t to 1
 

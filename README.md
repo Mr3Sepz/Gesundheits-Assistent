@@ -89,3 +89,9 @@ Ab 1.6.1 nutzt die historische Schätzung alle geeigneten Tagesmessungen innerha
 Für aktuelle Auswertungen bis heute erweitert die App je Quelle das Zeitfenster von 30 auf 90, 180 und höchstens 365 Tage, bis mindestens zehn Messtage vorliegen. Sie mittelt erst pro Tag und dann über alle Tage des Fensters. Eine manuelle Praxiswert-Auswahl bleibt möglich. Bei weniger als zehn Tagen verwendet die App die ergiebigste verfügbare Quelle und weist auf die eingeschränkte Aussagekraft hin.
 
 Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben getrennt. Automatisch abgeleitete Mittel und einzelne Nachtmessungen zählen nicht erneut. Die Fenster und die Zehn-Tage-Regel sind Auswahlhilfen der App. Die Verwendung von Heimmessungen ist keine validierte Umrechnung in Praxiswerte.
+
+### WearO2 ab Version 1.7
+
+Unter „Import von Geräten“ die originale WearO2-CSV wählen. Nach der Vorschau speichert die App je Nacht nur die Anzahl und die Details qualifizierter Ereignisse. Eine Nacht läuft von 12 Uhr bis vor 12 Uhr des Folgetags und trägt das Datum des Morgens. Uhrzeiten bleiben lokal. Beim erneuten Import werden Ereignisse mit identischer Startzeit derselben Nacht zusammengeführt. Tagebuch und ZIP-Sicherung enthalten keine WearO2-Rohmessreihe.
+
+Die experimentelle Auswertung benötigt 15 fortlaufende Messpaare im Viersekundentakt für die Referenzmediane. Fehlende Sauerstoff- oder Pulswerte und Zeitlücken trennen Abschnitte. Ohne belegte Erholung wird kein abgeschlossenes Ereignis gezählt. Der Puls kann noch bis einschließlich 20 Sekunden danach reagieren. Die Erinnerungsspalten werden separat für Beginn bis Ende ausgewertet. Die Kriterien stehen unter ⓘ in der WearO2-Auswertung und dienen keiner Diagnose.

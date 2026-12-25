@@ -73,7 +73,11 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     var pressureEstimate:RiskPressure? = null
         private set
     val currentPressure by lazy { estimatePressure(byType,today,null,rules) }
-    val isEstimate get() = pressureEstimate?.limited==true && percent!=null
+    val oldPanel get() = !treated && date?.isBefore(today.minusDays(365))==true
+    var singlePressure=false
+        private set
+    val isEstimate get() = singlePressure || (pressureEstimate?.limited==true && percent!=null) ||
+        (oldPanel && (percent!=null || method==Method.EXTREME))
     var reason:String = ""
         private set
     val auto get() = referenceLimit?.takeUnless { isEstimate || historical }
@@ -189,10 +193,11 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
             else -> null
         }
         if(method==Method.EXTREME) {
+            singlePressure=(ldl ?: 0.0)<=190 && (tc ?: 0.0)<=310
             reason=when {
                 (ldl ?: 0.0)>190 -> "LDL über 190 mg/dl"
                 (tc ?: 0.0)>310 -> "Gesamtcholesterin über 310 mg/dl"
-                else -> "Stark erhöhter Praxisblutdruck · ${bp?.v1}/${bp?.v2} mmHg"
+                else -> "Stark erhöhter Praxiswert vom ${bp?.at?.toLocalDate()} · ${bp?.v1}/${bp?.v2 ?: "–"} mmHg"
             }
             if(missing.isEmpty() && !pending) tier=Tier.HIGH
             return

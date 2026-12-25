@@ -83,6 +83,8 @@ fun RiskPage(s:AppState) {
                 Text("Keine Berechnung möglich")
                 r.missing.forEach { Small("• "+it) }
             }
+            if(r.singlePressure) Small("Ein einzelner hoher Praxiswert reicht für ein sicheres Ziel nicht aus. Bitte ärztlich klären.")
+            if(r.isEstimate && r.oldPanel) Small("Laborbefund älter als ein Jahr · aktuelle Werte fehlen.")
             if(r.percent!=null) r.pressureEstimate?.let { b ->
                 if(b.limited) Text("Eingeschränkte Aussagekraft",color=levelColor(1))
                 PressureInfo(b)
@@ -114,7 +116,7 @@ fun RiskPage(s:AppState) {
                 })
             }
             if(r.needsHalf) Text("Zusätzlich mindestens 50 % Senkung gegenüber dem unbehandelten LDL")
-            if(r.treated && r.needsHalf && r.reduction!=null) {
+            if(r.needsHalf && r.reduction!=null) {
                 val ok=r.reduction!!>=50
                 Text(if(ok) "✓ Senkung erreicht" else "Senkung unter 50 %",color=levelColor(if(ok) 0 else 3))
             }
@@ -244,9 +246,10 @@ private fun GoalInfo(r:Cardio,u:MUnit) {
             r.missing.isNotEmpty() -> Small("Für die Zuordnung fehlen Angaben · "+r.missing.joinToString(" · "))
             r.referenceLimit==null -> Small("Aus diesem Ergebnis lässt sich kein automatisches LDL-Ziel ableiten.")
         }
+        if(r.clinical!=null || r.individual!=null) Small("Die folgenden Angaben dienen nur zum Vergleich mit der ärztlichen Vorgabe.")
         if(r.reason.isNotBlank()) Small("Direktes Kriterium · "+r.reason)
         if(r.percent!=null) {
-            Small("${r.method?.title} · ${fmt(r.percent!!,2)} % · Alter ${r.age} · Deutschland")
+            Small("${r.method?.title} · ${fmt(r.percent!!,2)} % · Alter ${r.age} · ${if(r.p.male) "männlich" else "weiblich"} · Deutschland")
             if(r.method!=Method.LIFE) Small("Schwellen für moderat / hoch / sehr hoch · "+
                 (if(r.method==Method.DM) "5 / 10 / 20 %" else "2 / 10 / 20 %")+" · maßgeblich ist der ungerundete Score.")
             r.pressureEstimate?.let { PressureInfo(it) }
@@ -269,6 +272,8 @@ private fun GoalInfo(r:Cardio,u:MUnit) {
     val base=r.referenceLimit
     val example=r.review.apnoeaExample
     Text("Vergleich bei Schlafapnoe",style=MaterialTheme.typography.titleMedium)
+    if(r.historical && base!=null) Small("Bezogen auf die damalige Einstufung")
+    if(r.target!=null && r.target!=base) Small("Die ärztliche Vorgabe bleibt maßgeblich.")
     Small("Ohne Apnoe · "+(base?.let(::limit) ?: "–"))
     Small("Mit Apnoe · "+(example?.let { "evtl. "+limit(it.limit) } ?: base?.let(::limit) ?: "–"))
     Small(when {

@@ -26,9 +26,9 @@ internal fun ModifierPanel(r:Cardio,unit:MUnit) {
     }
     Section("Gefäßbefund und weitere Faktoren") {
         Choice("Gefäßablagerungen",plaqueOptions,details.plaque,{ v ->
-            updateRisk { old -> if(v.isEmpty()) old-"plaque"-"plaqueDate"-"plaqueNote" else old+("plaque" to v) }
+            updateRisk { old -> if(v.isEmpty()) old-"plaque" else old+("plaque" to v) }
         })
-        if(details.plaque.isNotBlank()) {
+        if(details.plaque.isNotBlank() || a["plaqueNote"]!=null || details.plaqueDate!=null) {
             var note by remember(a["plaqueNote"]) { mutableStateOf(a["plaqueNote"].orEmpty()) }
             Field("Ärztlicher Befund (optional)",note,{note=it},lines=3)
             Btn("Befund speichern",{answer("plaqueNote",note.trim())},enabled=note!=a["plaqueNote"].orEmpty())

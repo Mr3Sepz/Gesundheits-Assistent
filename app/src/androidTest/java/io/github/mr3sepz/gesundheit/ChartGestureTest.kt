@@ -56,6 +56,8 @@ class ChartGestureTest {
         rule.onNodeWithText("Auto (Orientierung)",substring=true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("LDL-Ziel erklären").performScrollTo().performClick()
         rule.onNodeWithText("So entsteht dein LDL-Ziel").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Verwendete Blutdruckmessungen (1)",substring=true).performScrollTo().performClick()
+        rule.onNodeWithText("13:00 Uhr – 130",substring=true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("LDL-Erklärung schließen").performScrollTo().performClick()
         rule.onNodeWithText("So entsteht dein LDL-Ziel").assertDoesNotExist()
         rule.onNodeWithText("Mit Apnoe",substring=true).performScrollTo().assertIsDisplayed()

@@ -134,4 +134,15 @@ class ChartGestureTest {
         assertEquals(t,text(top))
         assertEquals(l,text(lower))
     }
+
+    @Test fun wearInfo() {
+        val night=Entry(type=T.WEAR,at=LocalDateTime.of(2040,3,1,0,0),v1=0.0)
+        rule.setContent { AppTheme(Config()) {
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { WearChart(listOf(night),Color.Blue) }
+        } }
+        rule.onNodeWithContentDescription("WearO2-Regel anzeigen").performClick()
+        rule.onNodeWithText("Experimentelles Monitoring").assertExists()
+        rule.onNodeWithContentDescription("WearO2-Regel anzeigen").performClick()
+        rule.onNodeWithText("Experimentelles Monitoring").assertDoesNotExist()
+    }
 }

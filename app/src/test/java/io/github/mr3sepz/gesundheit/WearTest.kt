@@ -1,0 +1,63 @@
+package io.github.mr3sepz.gesundheit
+
+import io.github.mr3sepz.gesundheit.core.*
+import io.github.mr3sepz.gesundheit.data.*
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import org.junit.Assert.*
+import org.junit.Test
+
+class WearTest {
+    private val date=LocalDateTime.of(2040,3,7,23,59,0)
+    private val fmt=DateTimeFormatter.ofPattern("HH:mm:ss MMM dd uuuu",Locale.ENGLISH)
+    private fun read(changes:Map<Int,String>,skip:Int?=null,base:LocalDateTime=date):Entry {
+        val csv=buildString {
+            appendLine("Zeit,Sauerstoff Stufe,Pulsfrequenz,Bewegung,O2-Erinnerung,PR-Erinnerung")
+            for(i in 0..110) if(i!=skip)
+                appendLine(base.plusSeconds(i*4L).format(fmt)+","+(changes[i] ?: "98,60,0,0,0"))
+        }
+        return WearO2.read(TableReader.read(csv.toByteArray())).single()
+    }
+
+    @Test fun oneNightAndSeparateAlarmFlags() {
+        val e=read(mapOf(15 to "96,60,0,0,0",16 to "93,60,7,0,0",17 to "93,60,0,0,0",
+            18 to "94,60,0,0,0",24 to "98,69,0,0,0",25 to "98,95,0,0,0",
+            47 to "90,72,1,1,0",48 to "92,75,0,0,1",49 to "91,70,0,0,0",
+            85 to "93,70,0,0,0",86 to "92,70,0,0,0"))
+        assertEquals(date.toLocalDate().plusDays(1).atStartOfDay(),e.at)
+        assertEquals(3.0,e.v1!!,0.0)
+        val items=e.attrs.values.toList()
+        assertTrue(items[0].startsWith("Fast-Alarmniveau"))
+        assertTrue(items[0].contains("Dauer · 16 s"))
+        assertTrue(items[0].contains("15,0 %"))
+        assertTrue(items[0].contains("Max. Bewegung · 7"))
+        assertTrue(items[0].contains("O₂-Alarm laut CSV · Nein"))
+        assertTrue(items[1].startsWith("Alarmniveau"))
+        assertTrue(items[1].contains("Pulsalarm laut CSV · Ja"))
+        assertTrue(items[1].contains("O₂-Alarm laut CSV · Ja"))
+        val saved=Backup.parse(Backup.create(AppState(entries=listOf(e)))).entries
+        assertEquals(e,saved.single())
+        assertTrue(WearO2.changes(listOf(e),saved).isEmpty())
+    }
+
+    @Test fun noFalsePositive() {
+        val low="93,80,0,0,0"
+        val pair=mapOf(18 to low,20 to low)
+        for(e in listOf(read(emptyMap()),read(pair,19),read(pair+(19 to "--,--,0,0,0")),
+            read(mapOf(15 to "91,68,0,1,0")),read(mapOf(15 to "90,60,0,0,0",22 to "98,80,0,0,0")),
+            read(mapOf(110 to "91,90,0,1,1")))) {
+            assertEquals(0.0,e.v1!!,0.0)
+            assertTrue(e.attrs.isEmpty())
+        }
+    }
+
+    @Test fun mergeSameNight() {
+        val e=read(mapOf(18 to "91,80,0,0,0")).copy(id=9)
+        val other=read(mapOf(55 to "91,70,0,0,0"))
+        val merged=WearO2.changes(listOf(other),listOf(e)).single()
+        assertEquals(9L,merged.id)
+        assertEquals(2,merged.attrs.size)
+        assertTrue(WearO2.changes(listOf(e),listOf(merged)).isEmpty())
+    }
+}

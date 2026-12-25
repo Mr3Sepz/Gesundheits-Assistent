@@ -29,6 +29,7 @@ object T {
     const val LPA_NMOL = "LPA_NMOL"; const val LPA_MG = "LPA_MG"; const val APOB = "APOB"
     const val HSCRP = "HSCRP"
     const val CAC = "CAC"
+    const val WEAR = "WEARO2_NIGHT"
     const val ALCOHOL = "ALCOHOL"
     const val EGFR = "EGFR"
     const val A1C = "HBA1C"
@@ -49,7 +50,7 @@ data class MUnit(val label: String, val factor: Double = 1.0, val decimals: Int 
 enum class Kind { RESULT, VALUE, PRESSURE, DURATION, STOOL, URINE, NOTE, MEDICATION, VACCINE }
 enum class Cat(val title: String) {
     PRESSURE("Blutdruck"), BODY("Körper"), SUGAR("Blutzucker"), LIPID("Blutfette (Lipide)"), VITAMIN("Vitamine"),
-    LIVER("Galle / Leber"), LIFE("Alltag"), MED("Medikamente"), VACCINE("Impfungen"), CUSTOM("Eigene Felder")
+    LIVER("Galle / Leber"), LIFE("Alltag"), WEAR("WearO2"), MED("Medikamente"), VACCINE("Impfungen"), CUSTOM("Eigene Felder")
 }
 
 /** Orientierungslinie im Diagramm, in der Grundeinheit. level: 0 gut, 1 Hinweis, 2 Grenze */

@@ -42,6 +42,7 @@ private fun check(m: Metric, u: MUnit, t: String): Pair<Double?, String?> { val 
 
 @Composable
 fun EntryForm(s: AppState, type: String, e: Entry?) {
+    if(type==T.WEAR && e!=null) { WearNight(e); return }
     val nav = LocalNav.current; val m = Catalog.get(type) ?: run { UnknownEntry(e); return }; var tried by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
     val refs = remember { mutableStateMapOf<String,LabRange>() }
     val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; val avg = m.kind == Kind.PRESSURE && type != T.PRESS
@@ -355,4 +356,24 @@ private fun RangeButton(c: Config, m: Metric, u: MUnit, at: LocalDateTime, old: 
         }
     },confirmButton={TextButton({edits[m.id]=custom;show=false},enabled=ok){Text("Indiv übernehmen")}},
       dismissButton={TextButton({show=false}){Text("Abbrechen")}})
+}
+
+@Composable
+internal fun WearNight(e:Entry) {
+    val nav=LocalNav.current
+    var deleting by remember { mutableStateOf(false) }
+    Page("WearO2 · "+e.at.format(dDate),nav::back) {
+        Text("Alarmnahe O₂-Ereignisse · "+e.attrs.size,style=MaterialTheme.typography.titleLarge)
+        if(e.attrs.isEmpty()) Small("In dieser Messnacht erfüllte kein Ereignis beide Kriterien.")
+        e.attrs.toSortedMap().values.forEachIndexed { index,detail ->
+            Panel("${index+1}. "+detail.substringBefore('\n')) {
+                Text(detail.substringAfter('\n'))
+            }
+        }
+        Small("Das Alarmniveau beschreibt einen Schwellenwert. Die Alarmangaben stammen aus den Erinnerungsspalten der Datei.")
+        TextButton({deleting=true}) { Text("Nacht löschen") }
+    }
+    if(deleting) Confirm("Nacht löschen?","Die Nacht und alle zugehörigen Ereignisdetails werden gelöscht.","Löschen",{ deleting=false }) {
+        Store.delete(setOf(e.id)); nav.back()
+    }
 }

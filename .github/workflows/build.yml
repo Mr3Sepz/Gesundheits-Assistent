@@ -53,15 +53,15 @@ jobs:
           if [ -f "versionen/$GITHUB_REF_NAME.md" ]; then gh release edit "$GITHUB_REF_NAME" --notes-file "versionen/$GITHUB_REF_NAME.md"; fi
           gh release upload "$GITHUB_REF_NAME" "Gesundheits-Assistent-${GITHUB_REF_NAME}.apk" --clobber
 
-      - name: Freigegebene Version 1.6.1 veröffentlichen
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v1.6.1'
+      - name: Freigegebene Version 1.7.0 veröffentlichen
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release v1.7.0'
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           set -euo pipefail
-          grep -F 'versionName = "1.6.1"' app/build.gradle.kts
-          cp app/build/outputs/apk/release/app-release.apk Gesundheits-Assistent-v1.6.1.apk
-          gh release create v1.6.1 Gesundheits-Assistent-v1.6.1.apk --target "$GITHUB_SHA" --title "Gesundheits-Assistent 1.6.1" --notes-file versionen/v1.6.1.md
-          gh release view v1.6.1 --json url,assets --jq '.url, .assets[].url'
+          grep -F 'versionName = "1.7.0"' app/build.gradle.kts
+          cp app/build/outputs/apk/release/app-release.apk Gesundheits-Assistent-v1.7.0.apk
+          gh release create v1.7.0 Gesundheits-Assistent-v1.7.0.apk --target "$GITHUB_SHA" --title "Gesundheits-Assistent 1.7.0" --notes-file versionen/v1.7.0.md
+          gh release view v1.7.0 --json url,assets --jq '.url, .assets[].url'
 
   diagrammtest:
     if: github.event_name == 'pull_request'

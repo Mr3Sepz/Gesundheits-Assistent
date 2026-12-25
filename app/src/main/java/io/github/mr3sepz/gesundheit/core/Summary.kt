@@ -30,7 +30,7 @@ class Summary(all: List<Entry>, val from: LocalDate, val to: LocalDate) {
             Catalog.get(T.WEIGHT)!!.unit(unitOf(T.WEIGHT)).let { u -> val x = a.stat(T.WEIGHT); val y = b?.stat(T.WEIGHT); fun c(v: Double?) = v?.let { u.fromBase(it) }
                 sec("Gewicht (${u.label})", listOf(num("Anfang", c(x?.first), c(y?.first), 1), num("Ende", c(x?.last), c(y?.last), 1), num("Kleinster Wert", c(x?.min), c(y?.min), 1), num("Größter Wert", c(x?.max), c(y?.max), 1))) }
             sec("Bewegung", listOf(num("Minuten pro Tag", a.activity, b?.activity, 0)))
-            for (m in Catalog.all) { if (m.kind != Kind.VALUE || m.id in setOf(T.WEIGHT, T.HEIGHT,T.ALCOHOL)) continue
+            for (m in Catalog.all) { if (m.kind != Kind.VALUE || m.id in setOf(T.WEIGHT, T.HEIGHT,T.ALCOHOL,T.WEAR)) continue
                 val u = m.unit(unitOf(m.id)); val x = a.stat(m.id); val y = b?.stat(m.id); fun c(v: Double?) = v?.let { u.fromBase(it) }
                 sec("${m.name} (${u.label})", listOf(num("Durchschnitt", c(x?.mean), c(y?.mean), u.decimals), num("Letzter Wert", c(x?.last), c(y?.last), u.decimals))) }
             for ((t, n, title) in listOf(Triple(T.STOOL, Catalog.stool, "Stuhlgang"), Triple(T.URINE, Catalog.urine, "Wasserlassen"))) { val x = a.counts(t, n).toMap(); val y = b?.counts(t, n)?.toMap().orEmpty()

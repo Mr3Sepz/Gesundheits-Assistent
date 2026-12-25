@@ -26,9 +26,12 @@ internal fun ModifierPanel(r:Cardio,unit:MUnit) {
     }
     Section("Gefäßbefund und weitere Faktoren") {
         Choice("Gefäßablagerungen",plaqueOptions,details.plaque,{ v ->
-            updateRisk { old -> if(v.isEmpty()) old-"plaque"-"plaqueDate" else old+("plaque" to v) }
+            updateRisk { old -> if(v.isEmpty()) old-"plaque" else old+("plaque" to v) }
         })
-        if(details.plaque.isNotBlank()) {
+        if(details.plaque.isNotBlank() || a["plaqueNote"]!=null || details.plaqueDate!=null) {
+            var note by remember(a["plaqueNote"]) { mutableStateOf(a["plaqueNote"].orEmpty()) }
+            Field("Ärztlicher Befund (optional)",note,{note=it},lines=3)
+            Btn("Befund speichern",{answer("plaqueNote",note.trim())},enabled=note!=a["plaqueNote"].orEmpty())
             Small(plaqueOptions.find { it.first==details.plaque }?.second.orEmpty())
             var edit by remember { mutableStateOf(false) }
             var invalid by remember { mutableStateOf(false) }
@@ -65,7 +68,7 @@ internal fun ModifierPanel(r:Cardio,unit:MUnit) {
                 "persistent" -> Small("Ein einzelner erhöhter Wert oder ein gewöhnlicher CRP-Test genügt nicht.")
                 "cac" -> Small("Ein positiver Wert bedeutet nicht automatisch ein erhöhtes Risiko für die Altersgruppe.")
             }
-            Chips(listOf("" to "Unbekannt","no" to "Nein","yes" to "Ja"),setOf(a[key].orEmpty())) { answer(key,it) }
+            Chips(if(key=="sleep") listOf("yes" to "Ja","no" to "Nein") else listOf("" to "Unbekannt","no" to "Nein","yes" to "Ja"),setOf(a[key].orEmpty())) { answer(key,it) }
         }
     }
     Section("Ärztlich festgelegte Risikoklasse") {

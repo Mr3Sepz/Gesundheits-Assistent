@@ -96,6 +96,8 @@ class RiskReview(val r:Cardio, private val data:Map<String,List<Entry>>, cutoff:
     }
 
     // Nur ein Vergleich, keine automatische Reklassifikation.
+    val apnoeaExample get() = if(r.referenceLimit!=null && r.method in listOf(Method.STANDARD,Method.OLDER))
+        r.tier?.let { Tier.entries.getOrNull(it.ordinal+1) } else null
     val comparison get() = if(factors.isEmpty() || r.pending || r.auto==null || r.method !in listOf(Method.STANDARD,Method.OLDER)) null
         else when(r.tier) { Tier.LOW -> Tier.MODERATE; Tier.MODERATE -> Tier.HIGH; Tier.HIGH -> Tier.VERY; else -> null }
 

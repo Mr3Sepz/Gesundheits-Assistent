@@ -40,6 +40,19 @@ class ChartGestureTest {
     @Test fun roundingThirteenPoints() = play(13, 8761, true)
     @Test fun singleValue() = play(1, 1, false)
 
+    @Test fun riskPageListsMissingData() {
+        val state=io.github.mr3sepz.gesundheit.data.AppState()
+        val r=io.github.mr3sepz.gesundheit.core.Cardio(emptyList(),state.config.person,emptyMap(),LocalDateTime.of(2040,1,1,0,0))
+        rule.setContent { AppTheme(state.config) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalRisk provides r) { RiskPage(state) }
+        } }
+        rule.onNodeWithText("Keine Berechnung möglich").assertExists()
+        rule.onNodeWithText("• Geburtsdatum").assertExists()
+        rule.onNodeWithText("Basisdaten prüfen").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Verwendete Daten",substring=true).performScrollTo().performClick()
+        rule.onNodeWithText("Basisdaten prüfen").assertDoesNotExist()
+    }
+
     @Test fun separateVerticalScales() {
         val start = LocalDateTime.of(2030,1,1,0,0)
         val day=start.toLocalDate()

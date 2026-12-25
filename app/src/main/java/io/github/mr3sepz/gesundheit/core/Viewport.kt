@@ -16,9 +16,9 @@ data class Viewport(val from: Double, val to: Double) {
         return Viewport(a, minOf(a + n, full.to))
     }
 
-    /** Allow up to ten times the initial span, keeping the pinch centre fixed until the zero boundary. */
-    fun vertical(base: Viewport, zoom: Double, focus: Double, shift: Double): Viewport {
-        val domain = Viewport(maxOf(0.0,base.from-9*base.span), base.to+9*base.span)
+    /** Bis zur zehnfachen Spanne zoomen. Der Fokus bleibt bis zum Nullpunkt fest. */
+    fun vertical(base: Viewport, zoom: Double, focus: Double, shift: Double, signed: Boolean = false): Viewport {
+        val domain = Viewport(if(signed) base.from-9*base.span else maxOf(0.0,base.from-9*base.span), base.to+9*base.span)
         return change(domain, maxOf(zoom, span/(10*base.span)), focus, shift, base.span/100)
     }
 

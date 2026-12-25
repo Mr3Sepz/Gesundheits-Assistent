@@ -58,3 +58,16 @@ Die Suche kombiniert Namensteile mit `+` als ODER. Die Sortierung bleibt je List
 Die Auswertung ordnet Pläne nach Name und Einheit zu. Pro Kalendertag summiert sie die im Zeitraum geplanten Einzelmengen, auch am Tag eines Wechsels. Die Darstellung kann daher am ersten und letzten Tag von einem vollständigen Einnahmetag abweichen. Tage ohne vorgesehenen Termin innerhalb eines bekannten Plans sowie volle Tage zwischen einem expliziten Ende und einem erneuten Beginn gelten als Planpausen. Zwischen unsicheren Altimporten bleiben Lücken. Prozentuale Konzentrationen ohne Mengenangabe, fehlende Stärken und überlappende Pläne werden nicht zu einer Tagesmenge verrechnet.
 
 Der Dosisverlauf ist keine Bestätigung der Einnahme. Vor dem Teilen eines Diagramms prüfen, welche Daten sichtbar sind. Mit „Keines“ wird die Medikamentenkurve wieder ausgeblendet.
+
+## Herz-Kreislauf-Risiko ab Version 1.4
+
+Die Risikoregion ist Deutschland (moderat). Die App verwendet die publizierten Koeffizienten der europäischen Modelle. Die Rechenwege stehen in `Equations.kt`, die Auswahl und Prüfung der Daten in `Cardio.kt`. Die Ergebnisse sind Schätzungen ohne klinische Validierung dieser App.
+
+- [SCORE2](https://doi.org/10.1093/eurheartj/ehab309) von 40 bis 69 und [SCORE2-OP](https://doi.org/10.1093/eurheartj/ehab312) von 70 bis 89 Jahren.
+- [SCORE2-Diabetes](https://doi.org/10.1093/eurheartj/ehad260) für Typ 2 von 40 bis 69 Jahren, nach [ESC 2023](https://doi.org/10.1093/eurheartj/ehad192).
+- [LIFE-CVD2](https://doi.org/10.1093/eurjpc/zwae174) in dieser App für 35 bis 39 Jahre bis zum Alter von 80 Jahren. Aus diesem Risiko wird kein LDL-Ziel abgeleitet.
+- [ESC/EAS 2025](https://doi.org/10.1093/eurheartj/ehaf190) für die LDL-Risikokategorien. Klinische Sonderfälle können eine direkte Einordnung oder eine individuelle ärztliche Festlegung erfordern. Weitere Risikomodifikatoren werden zur ärztlichen Einordnung angezeigt.
+
+Für die automatische Auswahl verlangt die App Gesamtcholesterin und HDL am gleichen Tag. Sie sucht einen als Praxiswert gekennzeichneten Blutdruck und gegebenenfalls HbA1c und eGFR in einem Fenster von 90 Tagen vor und nach dem Befund. Das Fenster ist eine Auswahlhilfe der App. Der zuletzt an diesem Tag gültige Raucherstatus kommt aus „Zigaretten pro Tag“. Bei Therapie ist der Stichtag der unbehandelte Befund. Medikamentennamen liefern nur Vorschläge. Eine Behandlung muss im Profil angegeben oder ihr Beginn aus dem Plan gewählt werden.
+
+Die App speichert die Auswahl und das jeweils aktive Modell mit der letzten Risikoklasse lokal. Persönliche Angaben, Sicherungen und Messreihen gehören nie in das Repository.

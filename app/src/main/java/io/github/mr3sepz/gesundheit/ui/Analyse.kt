@@ -108,9 +108,20 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                     val r = if(metric.id==T.LDL && ldlGoal!=null) ldlGoal else LabRange.decode(e.attrs["ref"])
                     Band(e.at,r?.low?.let(unit::fromBase),r?.high?.let(unit::fromBase),r?.label(unit) ?: "Keine Referenz")
                 } else emptyList()
-                val series = ms.mapIndexed { i, m -> val un = m.unit(s.config.unit(m.id)); Series(m.short, x.series[i % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }) }
+                val series = ms.mapIndexed { i, m ->
+                    val un = m.unit(s.config.unit(m.id))
+                    val points=data.filter { it.type==m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }
+                    if(m.id==T.ALCOHOL && points.isNotEmpty()) {
+                        val daily=points.sortedBy { it.first }.associate { it.first.toLocalDate() to it.second }
+                        val start=if(from==LocalDate.MIN) daily.keys.min() else from
+                        val days=generateSequence(start) { if(it<to) it.plusDays(1) else null }.toList()
+                        Series(m.short,x.series[i%8],days.map { it.atStartOfDay() to (daily[it] ?: 0.0) },
+                            absent=days.filterNot { it in daily }.toSet())
+                    } else Series(m.short,x.series[i%8],points,signed=m.min<0)
+                }
                 val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
                 Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,track)
+                if(metric.id==T.ALCOHOL) Small("– = keine Angabe (als 0 gezeichnet) · 0 g = alkoholfrei")
                 if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
             }
         }

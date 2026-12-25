@@ -2,6 +2,8 @@ package io.github.mr3sepz.gesundheit
 
 import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.data.Config
+import io.github.mr3sepz.gesundheit.data.AppState
+import io.github.mr3sepz.gesundheit.data.Backup
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.*
@@ -68,8 +70,42 @@ class RiskTest {
         assertEquals("↑",r.range!!.flag(65.0))
         assertEquals("✓",r.range!!.flag(64.9))
         assertEquals(Tier.VERY,Cardio(emptyList(),p,cfg+("ascvd" to "yes"),now).tier)
-        assertEquals(Tier.HIGH,Cardio(sample,p.copy(kidney=true),cfg,now).let {
-            Cardio(sample+entry(T.EGFR,51.0),it.p,cfg,now).tier })
+        assertEquals(Tier.HIGH,Cardio(sample+entry(T.EGFR,51.0),p.copy(kidney=true),cfg,now).tier)
+    }
+
+    @Test fun backupRoundTrip() {
+        val alternate=entry(T.PRESS,110.0).copy(id=815,v2=70.0,attrs=mapOf("cond" to "DOCTOR"),at=now.minusDays(15))
+        val config=Config(person=p,risk=cfg+("pick_PRESS" to alternate.riskKey()))
+        val data=sample+alternate+entry(T.ALCOHOL,0.0)+entry(T.ALCOHOL,12.5).copy(at=now)
+        val restored=Backup.parse(Backup.create(AppState(entries=data,config=config)))
+        val r=Cardio(restored.entries,restored.config.person,restored.config.risk,now)
+        assertEquals(110.0,r.choices.first { it.type==T.PRESS }.selected!!.v1!!,.001)
+        assertEquals(listOf(0.0,12.5),restored.entries.filter { it.type==T.ALCOHOL }.map { it.v1 })
+        assertTrue(Config.fromJson(emptyMap()).risk.isEmpty())
+        assertFalse(Summary.compare(Summary(data,date.minusDays(30),date),null) { 0 }.any { it.first.contains("Alkohol") })
+    }
+
+    @Test fun treatmentAndDiabetes() {
+        val plan=MedPlan(name="Simvastatin",start=now.minusDays(4))
+        val first=Cardio(sample,p,cfg,now,listOf(plan))
+        assertTrue(first.treated)
+        assertNull(first.percent)
+        val later=sample.map { it.copy(at=now) }
+        val checked=Cardio(sample+later,p,cfg+("prior" to sample.first().riskKey()),now,listOf(plan))
+        assertNotNull(checked.percent)
+        assertEquals(1,checked.availablePanels.size)
+        val person=p.copy(diabetes2=true)
+        val settings=cfg+("diagnosis" to "54")+("damage" to "no")
+        assertNull(Cardio(sample,person,settings,now).percent)
+        val labs=sample+entry(T.A1C,62.0)+entry(T.EGFR,70.0)
+        val diabetic=Cardio(labs,person,settings,now)
+        assertEquals(Method.DM,diabetic.method)
+        assertNotNull(diabetic.percent)
+        val severe=Cardio(labs,person,settings+("damage" to "yes"),now)
+        assertEquals(Tier.VERY,severe.tier)
+        assertNull(severe.percent)
+        val family=Cardio(sample,p,cfg+("fh" to "major"),now)
+        assertEquals(55.0,family.auto!!,.01)
     }
 
     @Test fun dailyAndZoom() {

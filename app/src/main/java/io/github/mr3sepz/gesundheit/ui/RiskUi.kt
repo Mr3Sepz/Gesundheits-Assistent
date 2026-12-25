@@ -81,13 +81,16 @@ fun RiskPage(s:AppState) {
                 if(r.historical) Text("Historisches Ausgangsrisiko vor Behandlung · ${r.date?.format(dDate)}")
                 else Small("Stichtag ${r.today.format(dDate)} · Labor vom ${r.date?.format(dDate)}")
             }
+            if(current==Method.DM && r.percent!=null && r.tier!=Tier.of(r.percent!!,true))
+                Small("Erhöhte LDL-Risikoklasse wegen Diabetesdauer oder weiterer Risikofaktoren.")
             if(r.tier!=null && r.percent==null) Small("Direkte Einstufung ohne Prozentwert")
+            if(current==Method.EXTREME && r.historical) Small("Unbehandelter Ausgangsbefund · ${r.date?.format(dDate)}")
             if(cfg["changed"]!=null) TextButton({ set("changed","") }) { Text("Änderung zur Kenntnis genommen") }
         }
         Panel("LDL-Cholesterin") {
             fun number(v:Double) = u.format(v)+" "+u.label
             Text("Auto · "+(r.auto?.let { "< "+number(it) } ?: "–"))
-            r.individual?.let { Text("Indiv · < "+number(it)+" (hat Vorrang)") }
+            r.individual?.let { Text("Indiv · < "+fmtShort(u.fromBase(it))+" "+u.label+" (hat Vorrang)") }
             Text("Ausgangswert · "+(r.baseline?.let { number(it) } ?: "–"))
             r.current?.let { e ->
                 val v=e.v1!!
@@ -99,8 +102,12 @@ fun RiskPage(s:AppState) {
                 })
             }
             if(r.needsHalf) Text("Zusätzlich mindestens 50 % Senkung gegenüber dem unbehandelten LDL")
+            if(r.treated && r.needsHalf && r.reduction!=null) {
+                val ok=r.reduction!!>=50
+                Text(if(ok) "✓ Senkung erreicht" else "Senkung unter 50 %",color=levelColor(if(ok) 0 else 3))
+            }
             if(r.treated) Small("Senkung · "+(r.reduction?.let { fmt(it,1)+" %" } ?: "Ausgangs- oder Kontrollwert fehlt"))
-            var value by remember(r.individual,u) { mutableStateOf(r.individual?.let { u.format(it) }.orEmpty()) }
+            var value by remember(r.individual,u) { mutableStateOf(r.individual?.let { fmtShort(u.fromBase(it)) }.orEmpty()) }
             val limit=parseNumber(value)?.let { u.toBase(it) }
             Field("Ärztlich festgelegtes Ziel unter",value,{value=it},number=true,suffix=u.label)
             Btn("Indiv speichern",{ set("target",limit.toString()) },enabled=limit!=null && limit>0 && limit<=1500)
@@ -128,16 +135,16 @@ fun RiskPage(s:AppState) {
             }
             Toggle("Gefäßablagerungen festgestellt",cfg["plaque"]=="yes") { set("plaque",if(it) "yes" else "no") }
             val plans=s.plans.filter { it.start.toLocalDate()<=r.today }.sortedBy { it.start }
-            val probable=plans.firstOrNull { Regex("statin|ezetimib|alirocumab|evolocumab|inclisiran|bempedoin",RegexOption.IGNORE_CASE).containsMatchIn(it.name) }
+            val probable=r.probable
             if(probable!=null) Small("Möglicher Therapiebeginn · ${probable.name} am ${probable.start.format(dDate)}. Bitte ersten Lipidsenker prüfen.")
             fun clearPicks(m:Map<String,String>)=m.filterKeys { !it.startsWith("pick_") && it!="prior" }
             Choice("Erster Lipidsenker laut Plan",listOf("" to "Kein Beginn gewählt")+
                 plans.map { it.start.toLocalDate().toString() to (it.start.format(dDate)+" · "+it.name) },
                 cfg["start"].orEmpty(),{ d -> updateRisk { if(d.isBlank()) clearPicks(it)-"start" else clearPicks(it)+("start" to d) } })
+            cfg["start"]?.let { d -> Small("Beginn · "+(runCatching { LocalDate.parse(d).format(dDate) }.getOrNull() ?: "Bitte neu wählen")) }
             Small("Bei Behandlung ohne Plan den letzten sicher unbehandelten Befund auswählen. Keine Werte unter Therapie verwenden.")
             fun label(e:Entry) = e.at.format(Exporter.dt)+" · "+Exporter.valueText(e)
-            val panels=s.entries.filter { it.type==T.TC && it.at.toLocalDate()<=r.today &&
-                (cfg["start"]==null || it.at.toLocalDate()<LocalDate.parse(cfg["start"]!!)) }
+            val panels=r.availablePanels
             Choice("Unbehandeltes Gesamtcholesterin",listOf("" to "Automatisch")+
                 panels.map { it.riskKey() to label(it) },cfg["prior"].orEmpty(),{ key ->
                 updateRisk { if(key.isEmpty()) clearPicks(it) else clearPicks(it)+("prior" to key) }

@@ -19,7 +19,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
-data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false)
+data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet())
 data class Band(val at: LocalDateTime, val low: Double?, val high: Double?, val label: String)
 data class Ref(val value: Double, val label: String, val color: Color)
 
@@ -50,7 +50,8 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
     }
     if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; var step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
-    val automatic = Viewport(max(0.0,y0),y1)
+    val signed=data.any { it.signed || it.points.any { p -> p.second<0 } }
+    val automatic = Viewport(if(signed) y0 else max(0.0,y0),y1)
     val upper = vertical ?: automatic
     y0 = upper.from
     y1 = upper.to
@@ -61,7 +62,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null }
     Column(modifier) {
-        Text(pick?.let { "${it.first.name}: ${fmtShort(it.third)} $unit am ${it.second.format(Exporter.dt)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+        Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.second.format(Exporter.dt)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
         val currentLeft by rememberUpdatedState(left)
         val currentAuto by rememberUpdatedState(automatic)
@@ -77,7 +78,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 view = view.change(full,zx,fx,dx)
                 if (zy!=1.0 || vertical!=null) {
                     val bounds = currentAuto
-                    val next = (vertical ?: bounds).vertical(bounds,zy,fy,dy)
+                    val next = (vertical ?: bounds).vertical(bounds,zy,fy,dy,signed)
                     vertical = next.takeUnless { it==bounds }
                 }
             }) {
@@ -130,7 +131,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else "Keine Planangabe"
                 val sample = pick?.second
                 val readings = if (sample==null) "" else data.mapNotNull { s ->
-                    s.points.firstOrNull { it.first==sample }?.let { s.name+" "+fmtShort(it.second) }
+                    s.points.firstOrNull { it.first==sample }?.let { s.name+" "+if(d in s.absent) "–" else fmtShort(it.second) }
                 }.joinToString(" · ")
                 Small(listOf(d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }

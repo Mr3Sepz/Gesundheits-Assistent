@@ -49,8 +49,8 @@ fun rememberNow(): LocalDateTime { var n by remember { mutableStateOf(LocalDateT
 fun Root(s: AppState) {
     val nav = remember { Nav() }
     val clock = rememberNow()
-    val risk = remember(s.entries,s.config.person,s.config.risk,clock) {
-        Cardio(s.entries,s.config.person,s.config.risk,clock)
+    val risk = remember(s.entries,s.plans,s.config.person,s.config.risk,clock) {
+        Cardio(s.entries,s.config.person,s.config.risk,clock,s.plans)
     }
     if(s.loaded && s.error==null) ObserveRisk(risk)
     CompositionLocalProvider(LocalNav provides nav, LocalRisk provides risk) {

@@ -28,7 +28,13 @@ data class Selection(val type:String, val label:String, val options:List<Entry>,
 // Backups may change numeric row IDs. Never silently substitute a different sample for a pinned one.
 fun Entry.riskKey() = listOf(at,v1,v2).joinToString("|")
 
-class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>, now:LocalDateTime) {
+fun probableLipidPlan(plans:List<MedPlan>,today:LocalDate):MedPlan? {
+    val names=Regex("(?:atorva|rosuva|simva|prava|fluva|pitava|lova)statin|ezetimib|alirocumab|evolocumab|inclisiran|bempedoin",RegexOption.IGNORE_CASE)
+    return plans.filter { it.start.toLocalDate()<=today && names.containsMatchIn(it.name) }.minByOrNull { it.start }
+}
+
+class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>, now:LocalDateTime,
+             plans:List<MedPlan> = emptyList()) {
     val today = now.toLocalDate()
     private val byType = entries.filter { it.at<=now && it.v1?.isFinite()==true }
         .groupBy { it.type }.mapValues { (_,l) -> l.sortedByDescending { it.at } }
@@ -38,13 +44,20 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     val modifiers = mutableListOf<String>()
     val current = all(T.LDL).firstOrNull()
     val individual = settings["target"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it>0 }
-    val treated = p.lipidTreatment || settings["start"]!=null || settings["prior"]!=null
+    val probable = probableLipidPlan(plans,today)
+    val treated = p.lipidTreatment || settings["start"]!=null || probable!=null
+    private val firstSuggestedDay = probable?.start?.toLocalDate()
     private val start = settings["start"]?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val untreated = all(T.TC).filter { !treated || start?.let { d -> it.at.toLocalDate()<d } ?: (settings["prior"]==it.riskKey()) }
+    val availablePanels=all(T.TC).filter { e ->
+        val cutoff=listOfNotNull(start,firstSuggestedDay).minOrNull()
+        cutoff==null || e.at.toLocalDate()<cutoff
+    }
+    private val untreated = availablePanels.filter { !treated || start!=null || settings["prior"]==it.riskKey() }
     val panel = settings["prior"]?.let { key -> untreated.find { it.riskKey()==key } }
         ?: if(settings["prior"]==null) untreated.firstOrNull { tc -> all(T.HDL).any { it.at.toLocalDate()==tc.at.toLocalDate() } } ?: untreated.firstOrNull() else null
     val date = panel?.at?.toLocalDate()
     val age = p.age(if(treated) date ?: today else today)
+    val stichtag = if(treated) date ?: today else today
     var baseline:Double? = null
         private set
     var method:Method? = null
@@ -57,9 +70,12 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     val auto get() = tier?.limit?.takeUnless { pending || method==Method.DM && tier==Tier.LOW }
     val target get() = individual ?: auto
     val range get() = target?.let { LabRange(if(individual!=null) "Indiv" else "Auto",high=it,strictHigh=true) }
-    val reduction get() = baseline?.let { b -> current?.v1?.let { 100*(1-it/b) } }
+    val reduction get() = baseline?.let { b ->
+        current?.takeIf { e -> date!=null && e.at.toLocalDate()>date && (start==null || e.at.toLocalDate()>=start) }
+            ?.v1?.let { 100*(1-it/b) }
+    }
     val needsHalf get() = !pending && (tier==Tier.HIGH || tier==Tier.VERY)
-    val historical get() = treated && method in listOf(Method.STANDARD,Method.OLDER,Method.DM,Method.LIFE)
+    val historical get() = treated && method in listOf(Method.STANDARD,Method.OLDER,Method.DM,Method.LIFE,Method.EXTREME)
     val summary get() = when {
         pending -> "Modellwechsel bestätigen"
         missing.isNotEmpty() -> "Angaben prüfen"
@@ -87,14 +103,16 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         if(p.birth==null) missing+="Geburtsdatum"
         if((p.age(today) ?: 18)<18) missing+="Nur für Erwachsene"
         if(p.diabetes1 && p.diabetes2) missing+="Diabetestyp klären"
-        if(p.cardio && settings["ascvd"]==null) missing+="Art der Herz-Kreislauf-Erkrankung"
+        if(settings["fh"]==null) missing+="Familiäre Hypercholesterinämie klären"
+        if(settings["ascvd"]==null) missing+="Art der Herz-Kreislauf-Erkrankung"
         val confirmed = settings["ascvd"]=="yes"
         val fh = settings["fh"]
         val dmDamage = p.diabetes && settings["damage"]=="yes"
         val gfrNow=all(T.EGFR).firstOrNull()?.v1
         val acrNow=all(T.UACR).firstOrNull()?.v1
-        val severeDm = p.diabetes && (dmDamage || (gfrNow ?: 100.0)<45 ||
-            ((gfrNow ?: 100.0)<60 && (acrNow ?: 0.0)>=30) || (acrNow ?: 0.0)>300)
+        val kidneyWarning = gfrNow!=null && gfrNow<60 || acrNow!=null && acrNow>=30
+        val severeDm = p.diabetes && (dmDamage || p.kidney && ((gfrNow ?: 100.0)<45 ||
+            ((gfrNow ?: 100.0)<60 && (acrNow ?: 0.0)>=30) || (acrNow ?: 0.0)>300))
         val direct = when {
             confirmed -> Method.ASCVD
             severeDm -> Method.DAMAGE
@@ -115,23 +133,27 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
             return
         }
         if(p.diabetes1) missing+="Typ-1-Diabetes – individuelles Ziel ärztlich klären"
+        if(p.diabetes2 && p.organ && !dmDamage) missing+="Festgestellten Organschaden ärztlich zuordnen"
         if(p.diabetes2 && settings["damage"]==null) missing+="Diabetes-Risikofaktoren und Organschäden klären"
-        if(!p.diabetes && ((gfrNow ?: 100.0)<60 || (acrNow ?: 0.0)>=30))
+        if(!p.kidney && kidneyWarning)
             missing+="Auffällige Nierenwerte ärztlich klären"
+        if(start!=null && (start>today || firstSuggestedDay!=null && start>firstSuggestedDay))
+            missing+="Beginn der Behandlung prüfen – ersten Lipidsenker auswählen"
         if(treated && start==null && settings["prior"]==null) missing+="Behandlungsbeginn oder bestätigter unbehandelter Befund"
         if(panel==null) missing+="Gesamtcholesterin ohne Lipidsenker"
         val tc = panel?.v1
         val hd = pick(T.HDL,"HDL am gleichen Labortag",sameDay(T.HDL))?.v1
         if(tc!=null && hd!=null && (tc<=hd || hd<=0)) missing+="Plausible Cholesterinwerte"
         val anchor=date ?: today
-        // Pair measurements within a configurable selection of stored records, never use nocturnal averages.
+        // Zeitfenster für die Auswahl, kein klinischer Grenzwert. Keine Nacht- oder Tagesmittel.
         fun around(type:String) = all(type).filter {
             abs(ChronoUnit.DAYS.between(anchor,it.at.toLocalDate()))<=90 &&
                 (!treated || it.at.toLocalDate() < (start ?: anchor.plusDays(1)))
         }.sortedBy { abs(ChronoUnit.DAYS.between(anchor,it.at.toLocalDate())) }
         val bp=pick(T.PRESS,"Praxisblutdruck (±90 Tage)",around(T.PRESS).filter { it.attrs["cond"]=="DOCTOR" && it.v1!!>0 })
-        val smoking=pick(T.SMOK,"Raucherstatus am Stichtag",all(T.SMOK).filter { it.at.toLocalDate()<=anchor }.take(1))?.v1
+        val smoking=pick(T.SMOK,"Raucherstatus am Stichtag",all(T.SMOK).filter { it.at.toLocalDate()<=stichtag }.take(1))?.v1
         val a=age ?: return
+        if(a<18) { missing+="Ausgangsbefund aus dem Erwachsenenalter"; return }
         if(p.diabetes1) return
         val extreme=(ldl ?: 0.0)>190 || (tc ?: 0.0)>310 || (bp?.v1 ?: 0.0)>=180 || (bp?.v2 ?: 0.0)>=110
         method=when {
@@ -165,6 +187,10 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         }
         if(!risk.isFinite()) { missing+="Messwerte prüfen"; return }
         percent=risk
-        if(method!=Method.LIFE) tier=Tier.of(risk,method==Method.DM)
+        if(method!=Method.LIFE) {
+            tier=Tier.of(risk,method==Method.DM)
+            if(method==Method.DM && (extreme || p.kidney || a-diagnosis!!>=10 || smoking>0 || p.bpTreatment))
+                tier=maxOf(Tier.HIGH,tier!!)
+        }
     }
 }

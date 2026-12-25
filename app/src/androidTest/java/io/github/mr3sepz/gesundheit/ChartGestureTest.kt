@@ -53,6 +53,22 @@ class ChartGestureTest {
         rule.onNodeWithText("Basisdaten prüfen").assertDoesNotExist()
     }
 
+    @Test fun openRiskDetails() {
+        val state=io.github.mr3sepz.gesundheit.data.AppState()
+        val r=io.github.mr3sepz.gesundheit.core.Cardio(emptyList(),state.config.person,
+            mapOf("plaque" to "yes"),LocalDateTime.of(2040,1,1,0,0))
+        rule.setContent { AppTheme(state.config) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalRisk provides r) { RiskPage(state) }
+        } }
+        fun tap(part:String) { rule.onNodeWithText(part,substring=true).performScrollTo().performClick() }
+        tap("Gefäßbefund und weitere Faktoren")
+        rule.onNodeWithText("Untersuchungsdatum ergänzen").performScrollTo().assertIsDisplayed()
+        tap("Gefäßbefund und weitere Faktoren")
+        tap("Familiäre Hypercholesterinämie · DLCN")
+        rule.onNodeWithText("DLCN noch offen").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Unbehandeltes LDL fehlt").assertExists()
+    }
+
     @Test fun separateVerticalScales() {
         val start = LocalDateTime.of(2030,1,1,0,0)
         val day=start.toLocalDate()

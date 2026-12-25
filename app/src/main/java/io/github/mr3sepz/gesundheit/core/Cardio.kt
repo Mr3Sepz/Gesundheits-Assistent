@@ -41,7 +41,7 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     private fun all(type:String) = byType[type].orEmpty()
     val missing = mutableListOf<String>()
     val choices = mutableListOf<Selection>()
-    val modifiers = mutableListOf<String>()
+
     val current = all(T.LDL).firstOrNull()
     val individual = settings["target"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it>0 }
     val probable = probableLipidPlan(plans,today)
@@ -68,13 +68,15 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
         private set
     val pending get() = method!=null && settings["method"]!=null && settings["method"]!=method?.name
     val auto get() = tier?.limit?.takeUnless { pending || method==Method.DM && tier==Tier.LOW }
-    val target get() = individual ?: auto
-    val range get() = target?.let { LabRange(if(individual!=null) "Indiv" else "Auto",high=it,strictHigh=true) }
+    val clinical = Tier.entries.find { it.name==settings["clinical"] }
+    val target get() = individual ?: clinical?.limit ?: auto
+    val review by lazy { RiskReview(this,byType,listOfNotNull(start,firstSuggestedDay).minOrNull()) }
+    val range get() = target?.let { LabRange(if(individual!=null || clinical!=null) "Indiv" else "Auto",high=it,strictHigh=true) }
     val reduction get() = baseline?.let { b ->
         current?.takeIf { e -> date!=null && e.at.toLocalDate()>date && (start==null || e.at.toLocalDate()>=start) }
             ?.v1?.let { 100*(1-it/b) }
     }
-    val needsHalf get() = !pending && (tier==Tier.HIGH || tier==Tier.VERY)
+    val needsHalf get() = (clinical ?: tier)?.let { it==Tier.HIGH || it==Tier.VERY } == true
     val historical get() = treated && method in listOf(Method.STANDARD,Method.OLDER,Method.DM,Method.LIFE,Method.EXTREME)
     val summary get() = when {
         pending -> "Modellwechsel bestätigen"
@@ -93,12 +95,6 @@ class Cardio(entries:List<Entry>, val p:Person, val settings:Map<String,String>,
     init { assess() }
 
     private fun assess() {
-        if(p.famCardio) modifiers+="Familiäre Vorbelastung"
-        if(settings["plaque"]=="yes") modifiers+="Gefäßablagerungen"
-        for(type in listOf(T.LPA_MG,T.LPA_NMOL)) all(type).firstOrNull()?.let { e ->
-            val limit=if(type==T.LPA_MG) 50.0 else 105.0
-            modifiers+="Lp(a) "+Exporter.valueText(e)+(if(e.v1!!>limit) " · Risikomodifikator" else "")
-        }
         if(settings["review"]!="yes") missing+="Basisdaten und Erkrankungen bestätigen"
         if(p.birth==null) missing+="Geburtsdatum"
         if((p.age(today) ?: 18)<18) missing+="Nur für Erwachsene"

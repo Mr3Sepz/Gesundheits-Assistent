@@ -27,6 +27,8 @@ object T {
     const val GLUC = "GLUC"; const val GLUC2H = "GLUC2H"
     const val TC = "TC"; const val LDL = "LDL"; const val HDL = "HDL"; const val TGC = "TGC"
     const val LPA_NMOL = "LPA_NMOL"; const val LPA_MG = "LPA_MG"; const val APOB = "APOB"
+    const val HSCRP = "HSCRP"
+    const val CAC = "CAC"
     const val ALCOHOL = "ALCOHOL"
     const val EGFR = "EGFR"
     const val A1C = "HBA1C"

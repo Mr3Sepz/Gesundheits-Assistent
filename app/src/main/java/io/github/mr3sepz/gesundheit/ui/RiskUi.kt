@@ -8,7 +8,7 @@ import java.time.LocalDate
 
 val LocalRisk = staticCompositionLocalOf<Cardio> { error("Risikodaten fehlen") }
 
-private fun updateRisk(change:(Map<String,String>)->Map<String,String>) {
+internal fun updateRisk(change:(Map<String,String>)->Map<String,String>) {
     Store.config { it.copy(risk=change(it.risk)) }
 }
 
@@ -36,6 +36,8 @@ fun Cardio.alerts() = buildList {
         "Bisher ${settings["method"]?.let { key -> Method.entries.find { it.name==key }?.title }}. Vorgesehen ist ${method?.title}. Bitte Angaben prüfen und Wechsel bestätigen. Das automatische Ziel pausiert."))
     else if(settings["changed"]!=null && tier!=null)
         add(Msg("RISK_CLASS_"+tier?.name,1,"Risikoklasse geändert","Neue Einstufung · ${tier?.title}. Die Änderung gilt bereits."))
+    if(review.comparison!=null && clinical==null && individual==null)
+        add(Msg("RISK_REVIEW",1,"LDL-Ziel überprüfen","Zusätzliche Risikofaktoren liegen vor. Bitte die Einstufung ärztlich besprechen. Der Vergleichswert wird nicht automatisch übernommen."))
     val value=current?.v1
     val goal=target
     if(goal!=null && value!=null && value>=goal)
@@ -45,7 +47,7 @@ fun Cardio.alerts() = buildList {
 }
 
 @Composable
-private fun Section(title:String, initial:Boolean=false, body:@Composable ()->Unit) {
+internal fun Section(title:String, initial:Boolean=false, body:@Composable ()->Unit) {
     var open by remember { mutableStateOf(initial) }
     Panel {
         TextButton({ open=!open }) { Text((if(open) "▴  " else "▾  ")+title) }
@@ -87,9 +89,11 @@ fun RiskPage(s:AppState) {
             if(current==Method.EXTREME && r.historical) Small("Unbehandelter Ausgangsbefund · ${r.date?.format(dDate)}")
             if(cfg["changed"]!=null) TextButton({ set("changed","") }) { Text("Änderung zur Kenntnis genommen") }
         }
+        ModifierPanel(r,u)
         Panel("LDL-Cholesterin") {
             fun number(v:Double) = u.format(v)+" "+u.label
             Text("Auto · "+(r.auto?.let { "< "+number(it) } ?: "–"))
+            r.clinical?.let { Text("Indiv · ärztliche Klasse ${it.title} · < "+number(it.limit)) }
             r.individual?.let { Text("Indiv · < "+fmtShort(u.fromBase(it))+" "+u.label+" (hat Vorrang)") }
             Text("Ausgangswert · "+(r.baseline?.let { number(it) } ?: "–"))
             r.current?.let { e ->
@@ -110,8 +114,8 @@ fun RiskPage(s:AppState) {
             var value by remember(r.individual,u) { mutableStateOf(r.individual?.let { fmtShort(u.fromBase(it)) }.orEmpty()) }
             val limit=parseNumber(value)?.let { u.toBase(it) }
             Field("Ärztlich festgelegtes Ziel unter",value,{value=it},number=true,suffix=u.label)
-            Btn("Indiv speichern",{ set("target",limit.toString()) },enabled=limit!=null && limit>0 && limit<=1500)
-            if(r.individual!=null) TextButton({ set("target","") }) { Text("Indiv entfernen · Auto verwenden") }
+            Btn("Individuellen Zahlenwert speichern",{ set("target",limit.toString()) },enabled=limit!=null && limit>0 && limit<=1500)
+            if(r.individual!=null) TextButton({ set("target","") }) { Text("Individuellen Zahlenwert entfernen") }
         }
         Section("Verwendete Daten",r.missing.isNotEmpty()) {
             Text("Deutschland · moderate Risikoregion")
@@ -133,7 +137,10 @@ fun RiskPage(s:AppState) {
                     Small(Catalog.get(type)!!.short+" · "+Exporter.valueText(it)+" · "+it.at.format(dDate))
                 }
             }
-            Toggle("Gefäßablagerungen festgestellt",cfg["plaque"]=="yes") { set("plaque",if(it) "yes" else "no") }
+            Section("ⓘ Einordnung von ASCVD und FH") {
+                Small("ASCVD umfasst zum Beispiel Herzinfarkt, koronare Herzkrankheit, ischämischen Schlaganfall, TIA und pAVK. Eine kleine Plaque allein belegt keine bedeutende ASCVD. Die ärztliche Einordnung zählt.")
+                Small("FH ist eine erbliche Störung des LDL-Stoffwechsels. Erhöhte Werte bei Angehörigen allein sichern die Diagnose nicht. Der DLCN-Fragebogen prüft den Verdacht.")
+            }
             val plans=s.plans.filter { it.start.toLocalDate()<=r.today }.sortedBy { it.start }
             val probable=r.probable
             if(probable!=null) Small("Möglicher Therapiebeginn · ${probable.name} am ${probable.start.format(dDate)}. Bitte ersten Lipidsenker prüfen.")
@@ -161,11 +168,9 @@ fun RiskPage(s:AppState) {
                 set("review",if(it) "yes" else "")
             }
         }
-        Section("Zusätzliche Risikofaktoren") {
-            r.modifiers.ifEmpty { listOf("Keine weiteren Hinweise gespeichert") }.forEach { Text(it) }
-            Small("Diese Hinweise können die ärztliche Einstufung ändern. Kein pauschaler Prozentaufschlag.")
-        }
+        FamilyPanel(r)
         Section("Berechnungsgrundlage und Quellen") {
+            Small("Risikomodifikatoren · ESC/EAS 2025, Box 1. DLCN · ESC/EAS 2019, Tabelle 12, 10.1093/eurheartj/ehz455.")
             Small("ESC/EAS 2025 · 10.1093/eurheartj/ehaf190 · SCORE2 und SCORE2-OP ab 2 / 10 / 20 % moderat, hoch und sehr hoch. Diabetes gemäß ESC 2023 (ehad192) ab 5 / 10 / 20 %.")
             Small("SCORE2 (40–69) ehab309 · SCORE2-OP (70–89) ehab312 · SCORE2-Diabetes (40–69) ehad260 · LIFE-CVD2 (hier 35–39) 10.1093/eurjpc/zwae174.")
             Small("Schätzung zur Orientierung. Zielwert und Behandlung ärztlich besprechen. Medikamente nicht eigenständig ändern.")

@@ -76,6 +76,6 @@ class WearTest {
         assertEquals(old.id,zero.id)
         assertEquals(0.0,zero.v1!!,0.0)
         assertTrue(zero.attrs.isEmpty())
-        assertEquals(listOf(zero,other),Backup.parse(Backup.create(AppState(entries=listOf(zero,other)))).entries.sortedBy { it.at })
+        assertEquals(listOf(zero,other).map { it.copy(id=0) },Backup.parse(Backup.create(AppState(entries=listOf(zero,other)))).entries.sortedBy { it.at })
     }
 }

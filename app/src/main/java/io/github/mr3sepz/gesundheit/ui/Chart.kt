@@ -182,7 +182,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else if(track.wear) "Keine Messnacht" else "Keine Planangabe"
                 val sample = pick?.second
                 val readings = if (sample==null) "" else data.mapNotNull { s ->
-                    s.points.firstOrNull { it.first==sample }?.let { s.name+" "+if(d in s.absent) "–" else fmtShort(it.second) }
+                    s.points.firstOrNull { it.first==sample }?.let { s.name+" "+if(it.first.toLocalDate() in s.absent) "–" else fmtShort(it.second) }
                 }.joinToString(" · ")
                 Small(listOf(if(track.alcohol) track.start(d).format(Exporter.dt)+" – "+track.start(d.plusDays(1)).format(Exporter.dt) else d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }
@@ -199,7 +199,10 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         ?.takeIf { abs(it.sec()-tapped)/view.span*(size.width-currentLeft-right)<32.dp.toPx() }
                     selectedDay=if(individual) (selectedEvent ?: tapped.time()).plusHours(12).toLocalDate() else day
                     pick=cur.first.asSequence().flatMap { series ->
-                        series.points.asSequence().filter { if(track.alcohol) track.dayAt(it.first)==day else it.first.toLocalDate()==day }
+                        series.points.asSequence().filter {
+                            if(series.style==PlotStyle.DAY_BAR) tapped>=it.first.sec() && tapped<it.first.plusDays(1).sec()
+                            else if(track.alcohol) track.dayAt(it.first)==day else it.first.toLocalDate()==day
+                        }
                             .map { Triple(series,it.first,it.second) }
                     }.minByOrNull { abs(it.second.sec()-tapped) }
                 } }

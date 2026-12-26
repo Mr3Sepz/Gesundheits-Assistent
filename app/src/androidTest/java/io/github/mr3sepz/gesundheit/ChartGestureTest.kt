@@ -45,9 +45,13 @@ class ChartGestureTest {
         val chart=rule.onNodeWithContentDescription("Diagramm.", substring=true)
         chart.assertExists()
         rule.onNodeWithText("pmol/l – Punkt antippen für Anzeigewert").assertExists()
-        chart.performTouchInput { click(center) }
-        rule.onNodeWithText("Holo-TC × 4 (geschätzt): 200 pmol/l", substring=true).assertExists()
+        chart.performTouchInput { click(Offset(width * .54f, height * .45f)) }
+        // detectTapGestures wartet wegen Doppeltipp-Reset zunächst auf einen möglichen zweiten Tipp.
+        val detail = "Holo-TC × 4 (geschätzt): 200 pmol/l"
+        rule.waitUntil(timeoutMillis=5000) { rule.onAllNodesWithText(detail, substring=true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(detail, substring=true).assertExists()
         chart.performTouchInput { doubleClick() }
+        rule.waitUntil(timeoutMillis=5000) { rule.onAllNodesWithText("pmol/l – Punkt antippen für Anzeigewert").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("pmol/l – Punkt antippen für Anzeigewert").assertExists()
     }
 

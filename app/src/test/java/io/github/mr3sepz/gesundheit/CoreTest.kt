@@ -97,6 +97,20 @@ class CoreTest {
         assertEquals(Catalog.builtIn.size, Catalog.builtIn.map { it.id }.toSet().size)
     }
 
+    @Test fun separateB12MeasurementsAndDisplayEstimate() {
+        val total = Entry(type=T.VIT_B12, at=now, v1=400.0, attrs=mapOf("ref" to LabRange("Indiv", 200.0, 900.0).encode()))
+        val holo = Entry(type=T.HOLO_TC, at=now.plusDays(2), v1=60.0, attrs=mapOf("ref" to LabRange("Indiv", 30.0, 120.0).encode()))
+        assertTrue(T.VIT_B12 in Catalog.primaryVitamins && T.HOLO_TC in Catalog.primaryVitamins)
+        assertEquals(295.2, B12Overview.totalPmol(total)!!, 1e-9)
+        assertEquals(240.0, B12Overview.totalPmol(holo)!!, 1e-9)
+        assertEquals(60.0, holo.v1!!, 0.0)
+        assertEquals(400.0, total.v1!!, 0.0)
+        assertEquals("✓", LabRange.decode(holo.attrs["ref"])!!.flag(holo.v1!!))
+        assertEquals("✓", LabRange.decode(total.attrs["ref"])!!.flag(total.v1!!))
+        assertNull(B12Overview.totalPmol(holo.copy(v1=null)))
+        assertNull(B12Overview.totalPmol(Entry(type=T.VIT_D, at=now, v1=20.0)))
+    }
+
     @Test fun medication() {
         val p = MedPlan(1, "A", 5.0, track=true, alert=true, start = LocalDateTime.of(2030, 1, 9, 12, 0), times = listOf(LocalTime.of(8, 0) to 1.0, LocalTime.of(20, 0) to 0.5))
         val m = Med.missing(listOf(p), emptyList(), now, 2); assertEquals(listOf("2030-01-09T20:00", "2030-01-10T08:00", "2030-01-10T20:00", "2030-01-11T08:00", "2030-01-11T20:00"), m.map { it.at.toString() })

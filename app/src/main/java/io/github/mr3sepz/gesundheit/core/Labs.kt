@@ -87,3 +87,18 @@ object Labs {
         return r.label(m.unit(unit)).trim() + (e.v1?.let { " " + r.flag(it) } ?: "")
     }
 }
+
+/** Nur für das gemeinsame Diagramm: keine diagnostische Umrechnung und kein neuer Messwert.
+ * BOND Vitamin B-12 Review: etwa 20–30 % des zirkulierenden B12 sind an Transcobalamin gebunden.
+ * https://doi.org/10.1093/jn/nxy201 – hier vereinfachend 25 %, individuell variabel.
+ */
+object B12Overview {
+    const val HOLO_FRACTION = 0.25
+    fun totalPmol(e: Entry): Double? = e.v1?.let { value ->
+        when (e.type) {
+            T.VIT_B12 -> Catalog.get(T.VIT_B12)!!.unit(1).fromBase(value)
+            T.HOLO_TC -> value / HOLO_FRACTION
+            else -> null
+        }
+    }
+}

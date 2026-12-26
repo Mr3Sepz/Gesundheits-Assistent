@@ -39,6 +39,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
     val data = remember(s.entries, chosen, from, to) { s.entries.filter { it.type in chosen && it.at.toLocalDate() in from..to } }
     val shown = metrics.filter { it.id in chosen }
+    val combinedB12 = T.VIT_B12 in chosen && T.HOLO_TC in chosen
     val choices = remember(s.plans) {
         s.plans.map { it.name.trim() to it.unit }.distinctBy { it.first.lowercase() to it.second }.sortedBy { it.first.lowercase() }
     }
@@ -118,36 +119,49 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 Block("Blutdruck", series, refs, "mmHg",track=track)
                 val p = shown.mapIndexed { i, m -> Series(if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck "), x.series[(i * 2 + 3) % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v3?.let { e.at to it } }) }
                 if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute",track=track)
-            } else shown.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
-                val metric = ms.first()
-                val unit = metric.unit(s.config.unit(metric.id))
-                val u = unit.label
-                val samples = data.filter { it.type == metric.id }.sortedBy { it.at }
-                if (metric.kind == Kind.RESULT) {
-                    Text(metric.name)
-                    samples.takeLast(10).forEach { Small("${it.at.format(dDate)} · ${Exporter.valueText(it)}") }
-                    if (samples.size>10) Small("Weitere Befunde in der Tabelle")
-                    return@forEach
+            } else {
+                if (combinedB12) {
+                    fun points(type: String) = data.filter { it.type == type }.mapNotNull { e -> B12Overview.totalPmol(e)?.let { e.at to it } }
+                    val series = listOf(
+                        Series("Gesamt-B12 (gemessen)", x.series[0], points(T.VIT_B12)),
+                        Series("Holo-TC × 4 (geschätzt)", x.series[1], points(T.HOLO_TC), style = PlotStyle.POINTS)
+                    )
+                    if (series.any { it.points.isNotEmpty() }) {
+                        Block("Vitamin B12 – gemeinsamer Verlauf", series, emptyList(), "pmol/l", track = track)
+                        Small("Holo-TC × 4: grobe Hochrechnung unter der Annahme eines Anteils von 25 %. Der tatsächliche Anteil schwankt. Nur zur Verlaufsorientierung, nicht zur medizinischen Einordnung.")
+                    }
                 }
-                val bands = if (Labs.numeric(metric)) samples.map { e ->
-                    val r = if(metric.id==T.LDL && ldlGoal!=null) ldlGoal else LabRange.decode(e.attrs["ref"])
-                    Band(e.at,r?.low?.let(unit::fromBase),r?.high?.let(unit::fromBase),r?.label(unit) ?: "Keine Referenz")
-                } else emptyList()
-                val series = ms.mapIndexed { i, m ->
-                    val un = m.unit(s.config.unit(m.id))
-                    val points=data.filter { it.type==m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }
-                    if(m.id==T.ALCOHOL && points.isNotEmpty()) {
-                        val daily=points.sortedBy { it.first }.associate { it.first.toLocalDate() to it.second }
-                        val start=if(from==LocalDate.MIN) daily.keys.min() else from
-                        val days=generateSequence(start) { if(it<to) it.plusDays(1) else null }.toList()
-                        Series(m.short,x.series[i%8],days.map { AlcoholDay.start(it) to (daily[it] ?: 0.0) },
-                            absent=days.filterNot { it in daily }.toSet(),style=PlotStyle.DAY_BAR)
-                    } else Series(m.short,x.series[i%8],points,signed=m.min<0)
+                shown.filterNot { combinedB12 && it.id in setOf(T.VIT_B12, T.HOLO_TC) }.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
+                    val metric = ms.first()
+                    val unit = metric.unit(s.config.unit(metric.id))
+                    val u = unit.label
+                    val samples = data.filter { it.type == metric.id }.sortedBy { it.at }
+                    if (metric.kind == Kind.RESULT) {
+                        Text(metric.name)
+                        samples.takeLast(10).forEach { Small("${it.at.format(dDate)} · ${Exporter.valueText(it)}") }
+                        if (samples.size>10) Small("Weitere Befunde in der Tabelle")
+                        return@forEach
+                    }
+                    val bands = if (Labs.numeric(metric)) samples.map { e ->
+                        val r = if(metric.id==T.LDL && ldlGoal!=null) ldlGoal else LabRange.decode(e.attrs["ref"])
+                        Band(e.at,r?.low?.let(unit::fromBase),r?.high?.let(unit::fromBase),r?.label(unit) ?: "Keine Referenz")
+                    } else emptyList()
+                    val series = ms.mapIndexed { i, m ->
+                        val un = m.unit(s.config.unit(m.id))
+                        val points=data.filter { it.type==m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }
+                        if(m.id==T.ALCOHOL && points.isNotEmpty()) {
+                            val daily=points.sortedBy { it.first }.associate { it.first.toLocalDate() to it.second }
+                            val start=if(from==LocalDate.MIN) daily.keys.min() else from
+                            val days=generateSequence(start) { if(it<to) it.plusDays(1) else null }.toList()
+                            Series(m.short,x.series[i%8],days.map { AlcoholDay.start(it) to (daily[it] ?: 0.0) },
+                                absent=days.filterNot { it in daily }.toSet(),style=PlotStyle.DAY_BAR)
+                        } else Series(m.short,x.series[i%8],points,signed=m.min<0)
+                    }
+                    val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
+                    Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,track)
+                    if(metric.id==T.ALCOHOL) Small("12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei")
+                    if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
                 }
-                val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
-                Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,track)
-                if(metric.id==T.ALCOHOL) Small("12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei")
-                if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
             }
         }
         shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))

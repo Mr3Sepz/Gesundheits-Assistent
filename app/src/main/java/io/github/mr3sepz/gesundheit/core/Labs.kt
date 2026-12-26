@@ -67,6 +67,7 @@ object Labs {
             "FOLATE" -> LabRange("Auto",2.7,17.0)
             "FERR" -> if (person.male) range(30,400) else range(13,150)
             T.VIT_B12 -> range(299,1054)
+            T.HOLO_TC -> LabRange("Auto",low=50.0,high=151.0,strictLow=true)
             T.VIT_D -> range(20,50)
             T.GLUC -> LabRange("Auto",70.0,100.0,strictHigh=true)
             T.TC -> LabRange("Auto",high=200.0,strictHigh=true)
@@ -80,11 +81,27 @@ object Labs {
         val ref = defaults[e.type] ?: auto(e.type,person,e.at.toLocalDate()).encode()
         return e.copy(attrs=e.attrs + ("ref" to ref))
     }
+    // Alte HoloTC-Datensätze enthielten oft nur einen leeren Referenzbereich.
+    fun withHoloReference(e: Entry, defaults: Map<String,String>, person: Person): Entry {
+        if (e.type!=T.HOLO_TC || LabRange.decode(e.attrs["ref"])?.valid==true) return e
+        val r = LabRange.decode(defaults[e.type])?.takeIf { it.valid } ?: auto(e.type,person,e.at.toLocalDate())
+        return if (r.valid) e.copy(attrs=e.attrs + ("ref" to r.encode())) else e
+    }
+
+    fun b12Flag(e: Entry): String {
+        if (B12Overview.filterId(e.type)!=T.VIT_B12) return ""
+        val value = e.v1 ?: return ""
+        val ref = LabRange.decode(e.attrs["ref"])?.takeIf { it.valid } ?: return ""
+        if (e.type==T.HOLO_TC && ref.source=="Auto" && value in 35.0..50.0) return "?"
+        return ref.flag(value)
+    }
+
     fun label(e: Entry, unit: Int): String {
         val m = Catalog.get(e.type) ?: return ""
         if (!numeric(m)) return ""
         val r = LabRange.decode(e.attrs["ref"]) ?: return "Keine Referenz"
-        return r.label(m.unit(unit)).trim() + (e.v1?.let { " " + r.flag(it) } ?: "")
+        if (e.type==T.HOLO_TC && b12Flag(e)=="?") return "Auto 35–50 pmol/l · Grenzbereich ?"
+        return r.label(m.unit(unit)).trim() + (e.v1?.let { " " + (if (B12Overview.filterId(e.type)==T.VIT_B12) b12Flag(e) else r.flag(it)) } ?: "")
     }
 }
 
@@ -93,6 +110,9 @@ object Labs {
  * https://doi.org/10.1093/jn/nxy201 – hier vereinfachend 25 %, individuell variabel.
  */
 object B12Overview {
+    fun filterId(id: String) = if (id == T.HOLO_TC) T.VIT_B12 else id
+    fun filters(ids: Collection<String>) = ids.mapTo(linkedSetOf(), ::filterId)
+    fun expanded(ids: Set<String>) = if (T.VIT_B12 in ids) ids + T.HOLO_TC else ids
     const val HOLO_FRACTION = 0.25
     fun totalPmol(e: Entry): Double? = e.v1?.let { value ->
         when (e.type) {

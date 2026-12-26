@@ -35,7 +35,9 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val ldlGoal=LocalRisk.current.range
     val chartable = Catalog.all.filter { it.kind in setOf(Kind.RESULT, Kind.VALUE, Kind.PRESSURE, Kind.DURATION) }; val used = remember(s.entries) { s.entries.mapTo(HashSet()) { it.type } }
     val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || it.cat == Cat.PRESSURE) }
-    val chosen = Sel.types[Sel.cat]?.filter { t -> metrics.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else metrics.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
+    val options = B12Overview.filters(metrics.map { it.id }).mapNotNull { Catalog.get(it) }
+    val selected = Sel.types[Sel.cat]?.filter { t -> options.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else options.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
+    val chosen = B12Overview.expanded(selected)
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
     val data = remember(s.entries, chosen, from, to) { s.entries.filter { it.type in chosen && it.at.toLocalDate() in from..to } }
     val shown = metrics.filter { it.id in chosen }
@@ -82,12 +84,13 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
+            if (combinedB12) B12Info()
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
     val head: @Composable ColumnScope.() -> Unit = {
         Chips(cats.map { it.name to it.title }, setOf(Sel.cat.name)) { Sel.cat = Cat.valueOf(it) }
-        if (metrics.size > 1) { HorizontalDivider(); Chips(metrics.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, chosen) { t -> val n = if (t in chosen) chosen - t else chosen + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
+        if (options.size > 1) { HorizontalDivider(); Chips(options.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, selected) { t -> val n = if (t in selected) selected - t else selected + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
         Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
         if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
     }
@@ -101,7 +104,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short.removePrefix("Blutdruck ") + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
             DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(if (shown.size > 1) 150.dp else 64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
                 listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + (if(m.id==T.LDL && ldlGoal!=null) ldlGoal.label(m.unit(s.config.unit(m.id)))+" "+ldlGoal.flag(it.v1 ?: 0.0) else Labs.label(it,s.config.unit(m.id))).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
-                { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
+                { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth(), b12Cell = { row,col ->
+                    val id = shown.getOrNull(col-1)?.id
+                    if (id==T.VIT_B12 || id==T.HOLO_TC) rows[row].second.singleOrNull { it.type==id } else null
+                }) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); if(Sel.cat!=Cat.WEAR && T.ALCOHOL !in chosen) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
         if(Sel.cat==Cat.WEAR) Choice("Darstellung",listOf(false to "Ereignisse/Nacht",true to "Einzelereignisse"),Sel.wearIndividual,{ Sel.wearIndividual=it })
@@ -127,8 +133,17 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                         Series("Holo-TC × 4 (geschätzt)", x.series[1], points(T.HOLO_TC), style = PlotStyle.POINTS)
                     )
                     if (series.any { it.points.isNotEmpty() }) {
-                        Block("Vitamin B12 – gemeinsamer Verlauf", series, emptyList(), "pmol/l", track = track)
-                        Small("Holo-TC × 4: grobe Hochrechnung unter der Annahme eines Anteils von 25 %. Der tatsächliche Anteil schwankt. Nur zur Verlaufsorientierung, nicht zur medizinischen Einordnung.")
+                        val u = Catalog.get(T.VIT_B12)!!.unit(1)
+                        val default = LabRange.decode(s.config.labDefaults[T.VIT_B12])?.takeIf { it.valid }
+                        val bands = data.filter { B12Overview.filterId(it.type)==T.VIT_B12 && it.v1!=null }
+                            .sortedBy { it.at }.map { e ->
+                                val saved = if (e.type==T.VIT_B12) LabRange.decode(e.attrs["ref"])?.takeIf { it.valid } else null
+                                val r = saved ?: default ?: Labs.auto(T.VIT_B12,s.config.person,e.at.toLocalDate())
+                                Band(e.at,r.low?.let(u::fromBase),r.high?.let(u::fromBase),r.label(u))
+                            }
+                        Block("Vitamin B12 – gemeinsamer Verlauf", series, emptyList(), "pmol/l", bands, track, joinPoints=true)
+                        Small("Grüner Bereich für Gesamt-B12 · " + bands.map { it.label }.distinct().joinToString(" / "))
+                        Small("Holo-TC × 4: grobe Hochrechnung unter der Annahme eines Anteils von 25 %. Der tatsächliche Anteil schwankt. Die Linie verbindet Messungen und Schätzungen. Das grüne Band gilt nur für gemessenes Gesamt-B12.")
                     }
                 }
                 shown.filterNot { combinedB12 && it.id in setOf(T.VIT_B12, T.HOLO_TC) }.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
@@ -177,10 +192,10 @@ private fun refs(s: AppState, m: Metric, now: LocalDateTime): List<RefLine> {
 }
 
 @Composable
-private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList(),track: DoseTrack? = null) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList(),track: DoseTrack? = null, joinPoints: Boolean = false) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(title, fontWeight = FontWeight.SemiBold)
     if (series.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { series.filter { it.points.isNotEmpty() }.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(12.dp)) { drawCircle(it.color); }; Small(it.name + if (it.hollow) " (gestrichelt)" else "", modifier = Modifier.padding(start = 6.dp)) } } }
-    LineChart(series, refs, unit, Sel.trend && title!="Alkohol",bands=bands,track=track) }
+    LineChart(series, refs, unit, Sel.trend && title!="Alkohol",bands=bands,track=track,joinPoints=joinPoints) }
 
 @Composable
 fun ComparePage(s: AppState) {

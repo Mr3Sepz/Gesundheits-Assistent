@@ -347,6 +347,7 @@ private fun RangeButton(c: Config, m: Metric, u: MUnit, at: LocalDateTime, old: 
     AlertDialog(onDismissRequest={show=false}, title={Text(m.short)}, text={
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)) {
             Small("Auto ist eine Orientierung für Erwachsene. Maßgeblich ist der Laborbefund. Die Auswahl gilt für diese und künftige Messungen.")
+            if (m.id==T.HOLO_TC && auto.valid) Small("HoloTC · 35–50 pmol/l ist der gelbe Grenzbereich. Über 151 pmol/l erscheint der Wert lila.")
             Btn("Auto · " + auto.label(u).removePrefix("Auto "), { edits[m.id]=auto; show=false })
             Small("Indiv · Nicht benötigte Grenze leer lassen.")
             Row { Choice("Von",listOf(false to "≥",true to ">"),sl,{sl=it},Modifier.weight(1f))

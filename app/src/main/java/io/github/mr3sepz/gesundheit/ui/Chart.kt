@@ -38,7 +38,7 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 
 /** Liniendiagramm: mit zwei Fingern zoomen, seitlich schieben, antippen für den genauen Wert, doppelt tippen zum Zurücksetzen. */
 @Composable
-fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null) {
+fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false) {
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
     val bars=data.any { it.style==PlotStyle.DAY_BAR }
@@ -129,6 +129,19 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 }
                 refs.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(left+w - t.size.width - 6, py(r.value) - t.size.height)) }
+                fun line(p: List<Pair<LocalDateTime, Double>>) = Path().apply {
+                    view.clip(p.map { it.first.sec() to it.second }).forEachIndexed { i, (x, v) ->
+                        val o = Offset((left + (x - x0) / (x1 - x0) * w).toFloat(), py(v))
+                        if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y)
+                    }
+                }
+                if (joinPoints) {
+                    val path = data.flatMap { it.points }.sortedBy { it.first }
+                    val color = series.first().color
+                    drawPath(line(path), color, style=Stroke(2.dp.toPx(), join=StrokeJoin.Round))
+                    if (trend && path.size>3 && path.zipWithNext().all { it.first.first < it.second.first })
+                        drawPath(line(smooth(path)), color, style=Stroke(3.dp.toPx(),join=StrokeJoin.Round))
+                }
                 data.forEach { s ->
                     if(s.style==PlotStyle.DAY_BAR) {
                         s.points.filter { (it.first.sec()<=x1 && it.first.plusDays(1).sec()>=x0) && it.first.toLocalDate() !in s.absent }.forEach { (at,value) ->
@@ -155,16 +168,15 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         }
                         return@forEach
                     }
-                    fun line(p: List<Pair<LocalDateTime, Double>>) = Path().apply { view.clip(p.map { it.first.sec() to it.second }).forEachIndexed { i, (x, v) -> val o = Offset((left + (x - x0) / (x1 - x0) * w).toFloat(), py(v)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
                     val shown = s.points.filter { it.first.sec() in x0..x1 }; val many = shown.size > 150
-                    drawPath(line(s.points), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
-                    val radius = markerSize(shown.size).dp.toPx()
+                    if (!joinPoints) drawPath(line(s.points), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
+                    val radius = if(joinPoints) 4.dp.toPx() else markerSize(shown.size).dp.toPx()
                     if (radius>0) shown.forEach { p ->
                         val o = Offset(px(p.first),py(p.second))
-                        drawCircle(s.color.copy(alpha=if (trend && shown.size>3) .5f else 1f),radius,o)
+                        drawCircle(s.color.copy(alpha=if (!joinPoints && trend && shown.size>3) .5f else 1f),radius,o)
                         if (s.hollow && shown.size<=30) drawCircle(c.surface,radius/2,o)
                     }
-                    if (trend && s.points.size > 3) drawPath(line(smooth(s.points)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+                    if (!joinPoints && trend && s.points.size > 3) drawPath(line(smooth(s.points)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
                 }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }

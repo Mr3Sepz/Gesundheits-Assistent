@@ -10,40 +10,44 @@ import java.util.Locale
 
 /** Rohwerte existieren nur während der Auswertung. Eine Nacht endet mittags am Folgetag. */
 object WearO2 {
-    private val header=listOf("Zeit","Sauerstoff Stufe","Pulsfrequenz","Bewegung","O2-Erinnerung","PR-Erinnerung")
-    private val stamp=DateTimeFormatterBuilder().parseCaseInsensitive()
+    private val androidHeader=listOf("Zeit","Sauerstoff Stufe","Pulsfrequenz","Bewegung")
+    private val appleHeader=androidHeader+listOf("O2-Erinnerung","PR-Erinnerung")
+    private val androidStamp=DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/uuuu",Locale.ROOT)
+        .withResolverStyle(ResolverStyle.STRICT)
+    private val appleStamp=DateTimeFormatterBuilder().parseCaseInsensitive()
         .appendPattern("HH:mm:ss MMM d uuuu").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
     private val display=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
     private data class Sample(val time:LocalDateTime,val o:Int?,val pulse:Int?,val motion:Int?,val oxygenAlarm:Int?,val pulseAlarm:Int?)
     private fun night(time:LocalDateTime)=time.plusHours(12).toLocalDate()
-    fun matches(t:Table)=t.headers.map { it.trim() }==header
+    fun matches(t:Table)=t.headers.map { it.trim() }.let { it==appleHeader || it==androidHeader }
 
-    private fun parse(row:List<String>,line:Int):Sample {
+    private fun parse(row:List<String>,line:Int,hasReminders:Boolean):Sample {
         val error="WearO2 · ungültige Daten in Zeile $line"
-        require(row.size==6) { error }
+        require(row.size==(if(hasReminders) appleHeader.size else androidHeader.size)) { error }
         fun number(i:Int,range:IntRange):Int? {
             val value=row[i]
-            if(value=="--" || value.isBlank()) return null
+            if(value=="--" || value=="- -" || value.isBlank()) return null
             return value.toIntOrNull()?.takeIf { it in range } ?: throw IllegalArgumentException(error)
         }
-        val time=runCatching { LocalDateTime.parse(row[0].replace(Regex(" +")," "),stamp) }
+        val time=runCatching { LocalDateTime.parse(row[0].replace(Regex(" +")," "),if(hasReminders) appleStamp else androidStamp) }
             .getOrElse { throw IllegalArgumentException(error) }
         return Sample(time,number(1,1..100),number(2,1..Int.MAX_VALUE),number(3,0..Int.MAX_VALUE),
-            number(4,0..Int.MAX_VALUE),number(5,0..Int.MAX_VALUE))
+            if(hasReminders) number(4,0..Int.MAX_VALUE) else null,if(hasReminders) number(5,0..Int.MAX_VALUE) else null)
     }
 
     /** Eine Zeile pro Nacht. Nur Ereignisdetails, keine Dateinamen oder Messreihen speichern. */
     fun read(t:Table):List<Entry> {
         require(matches(t)) { "Unbekannte WearO2-Spalten" }
+        val hasReminders=t.headers.map { it.trim() }==appleHeader
         val nights=sortedMapOf<LocalDate,MutableMap<String,String>>()
         val segment=ArrayList<Sample>()
         var previous:LocalDateTime?=null
         fun flush() {
-            detect(segment) { time,detail -> nights.getValue(night(time))[time.toString()]=detail }
+            detect(segment,hasReminders) { time,detail -> nights.getValue(night(time))[time.toString()]=detail }
             segment.clear()
         }
         t.rows.forEachIndexed { index,row ->
-            val x=parse(row,index+t.firstLine)
+            val x=parse(row,index+t.firstLine,hasReminders)
             previous?.let {
                 require(x.time>it) { "WearO2 · Zeitangaben müssen aufsteigend sein." }
                 if(x.time!=it.plusSeconds(4)) flush()
@@ -61,7 +65,7 @@ object WearO2 {
         }
     }
 
-    private fun detect(rows:List<Sample>, emit:(LocalDateTime,String)->Unit) {
+    private fun detect(rows:List<Sample>, hasReminders:Boolean, emit:(LocalDateTime,String)->Unit) {
         // [Beginn - 60 s, Beginn) umfasst bei 4 s Abstand genau 15 Messungen.
         var start=15
         while(start<rows.size) {
@@ -83,6 +87,7 @@ object WearO2 {
                 if(100L*delta>=15L*base) {
                     val last=rows[end]
                     fun flag(values:List<Int?>)=when {
+                        !hasReminders -> "Nicht verfügbar"
                         values.any { (it ?: 0)>0 } -> "Ja"
                         values.any { it==null } -> "Unvollständig"
                         else -> "Nein"
@@ -116,7 +121,13 @@ object WearO2 {
         val known=existing.filter { it.type==T.WEAR }.associateBy { it.at }
         return incoming.mapNotNull { item ->
             val old=known[item.at] ?: return@mapNotNull item
-            val merged=if(replace) item.attrs else old.attrs+item.attrs
+            val merged=if(replace) item.attrs else old.attrs+item.attrs.mapValues { (at,detail) ->
+                val prior=old.attrs[at]
+                // Android liefert keine Alarmspalten. Beim Ergänzen identischer Ereignisse
+                // dürfen bereits vorhandene Alarmangaben nicht verloren gehen.
+                if(prior!=null && detail.endsWith("O₂-Alarm laut CSV · Nicht verfügbar\nPulsalarm laut CSV · Nicht verfügbar") &&
+                    prior.substringBefore("\nO₂-Alarm laut CSV · ")==detail.substringBefore("\nO₂-Alarm laut CSV · ")) prior else detail
+            }
             if(merged==old.attrs && old.v1==merged.size.toDouble()) null else old.copy(attrs=merged,v1=merged.size.toDouble())
         }
     }

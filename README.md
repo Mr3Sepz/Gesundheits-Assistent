@@ -103,3 +103,9 @@ Die experimentelle Auswertung benötigt 15 fortlaufende Messpaare im Viersekunde
 - Beim erneuten WearO2-Import stehen Ergänzen und vollständiges Ersetzen der betroffenen Nächte zur Wahl. Beim Ersetzen nur vollständige Nachtdateien verwenden: Auch eine neue Nacht ohne qualifiziertes Ereignis ersetzt den alten Zähler und seine Details. Andere Nächte bleiben unverändert. Keine Rohdaten werden gespeichert.
 - Beim Blutdruckimport werden identische Messungen (Zeit auf Minuten genau, systolischer und diastolischer Wert, Puls) übersprungen; abweichende Werte zur gleichen Minute bleiben separate Messungen. Die Vorschau der automatisch berechneten Durchschnitte berücksichtigt nun auch bereits vorhandene Messungen. Manuelle Durchschnitte behalten Vorrang.
 - Alkohol-Tagesmengen werden in beiden Diagrammen als Balken von 12 Uhr des gewählten Tages bis 12 Uhr des Folgetags dargestellt. Vorhandene Tagesdaten behalten ihr Datum; neue manuelle Einträge werden auf 12 Uhr gesetzt. Fehlende Angaben ergeben eine Lücke, ausdrücklich eingetragene 0 g eine Nulllinie. Die Menge ist eine Tagessumme, keine zeitaufgelöste Trinkmenge.
+
+### WearO2-CSV aus Android und iOS ab Version 1.8.1
+
+Beide Exportformate werden automatisch erkannt. iOS enthält sechs Spalten und verwendet englische Monatsnamen; Android enthält vier Spalten (Zeit, Sauerstoff Stufe, Pulsfrequenz, Bewegung) und verwendet `HH:mm:ss dd/MM/yyyy`. Beide liefern lokale Zeitstempel im Viersekundentakt. Fehlende Messwerte (`--` oder `- -`) unterbrechen die Auswertung.
+
+Die Android-Datei enthält keine O₂- und Pulsalarmspalten. Die Ereignisdetails kennzeichnen diese Zusatzinformationen als „Nicht verfügbar“. Beim Ergänzen identischer Ereignisse bleiben zuvor importierte Alarmangaben erhalten; beim ausdrücklich gewählten vollständigen Ersetzen wird der neu berechnete Stand übernommen. Ereigniskriterien, Datenbank und Sicherungsformat bleiben unverändert.

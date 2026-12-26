@@ -11,11 +11,15 @@ import org.junit.Test
 class WearTest {
     private val date=LocalDateTime.of(2040,3,7,23,59,0)
     private val fmt=DateTimeFormatter.ofPattern("HH:mm:ss MMM dd uuuu",Locale.ENGLISH)
-    private fun read(changes:Map<Int,String>,skip:Int?=null,base:LocalDateTime=date):Entry {
+    private fun read(changes:Map<Int,String>,skip:Int?=null,base:LocalDateTime=date,android:Boolean=false):Entry {
         val csv=buildString {
-            appendLine("Zeit,Sauerstoff Stufe,Pulsfrequenz,Bewegung,O2-Erinnerung,PR-Erinnerung")
-            for(i in 0..110) if(i!=skip)
-                appendLine(base.plusSeconds(i*4L).format(fmt)+","+(changes[i] ?: "98,60,0,0,0"))
+            val stamp=if(android) DateTimeFormatter.ofPattern("HH:mm:ss dd/MM/uuuu",Locale.ROOT) else fmt
+            if(android) append('\uFEFF')
+            appendLine("Zeit,Sauerstoff Stufe,Pulsfrequenz,Bewegung"+if(android) "" else ",O2-Erinnerung,PR-Erinnerung")
+            for(i in 0..110) if(i!=skip) {
+                val values=changes[i] ?: "98,60,0,0,0"
+                appendLine(base.plusSeconds(i*4L).format(stamp)+","+(if(android) values.split(',').take(3).joinToString(",") else values))
+            }
         }
         return WearO2.read(TableReader.read(csv.toByteArray())).single()
     }
@@ -77,5 +81,40 @@ class WearTest {
         assertEquals(0.0,zero.v1!!,0.0)
         assertTrue(zero.attrs.isEmpty())
         assertEquals(listOf(zero,other).map { it.copy(id=0) },Backup.parse(Backup.create(AppState(entries=listOf(zero,other)))).entries.sortedBy { it.at })
+    }
+
+    @Test fun androidSameEventsAndTimestamps() {
+        val changes=mapOf(18 to "91,80,2,1,1",55 to "91,80,0,0,0")
+        // Der Tag ist absichtlich größer als 12, um eine US-Datumsinterpretation auszuschließen.
+        val base=date.withDayOfMonth(23)
+        val apple=read(changes,base=base)
+        val android=read(changes+(110 to "- -,- -,3,0,0"),base=base,android=true)
+        assertEquals(apple.at,android.at)
+        assertEquals(2.0,android.v1!!,0.0)
+        assertEquals(apple.v1,android.v1)
+        assertEquals(WearO2.eventTimes(listOf(apple)),WearO2.eventTimes(listOf(android)))
+        assertEquals(apple.attrs.mapValues { it.value.substringBefore("\nO₂-Alarm laut CSV · ") },
+            android.attrs.mapValues { it.value.substringBefore("\nO₂-Alarm laut CSV · ") })
+        assertTrue(android.attrs.values.all {
+            it.contains("O₂-Alarm laut CSV · Nicht verfügbar") && it.contains("Pulsalarm laut CSV · Nicht verfügbar")
+        })
+        assertTrue(WearO2.changes(listOf(android),listOf(apple)).isEmpty())
+        assertEquals(apple.attrs,WearO2.changes(listOf(apple),listOf(android)).single().attrs)
+        assertEquals(android.attrs,WearO2.changes(listOf(android),listOf(apple),replace=true).single().attrs)
+        assertTrue(WearO2.changes(listOf(android),listOf(android)).isEmpty())
+        assertEquals(android,Backup.parse(Backup.create(AppState(entries=listOf(android)))).entries.single())
+    }
+
+    @Test fun androidMissingValuesAndGaps() {
+        // Ein fehlendes Messpaar bzw. eine Zeitlücke darf nicht zu einem Ereignis verbunden werden.
+        val samples=mapOf(18 to "93,80,0,0,0",20 to "93,80,0,0,0")
+        assertEquals(0.0,read(samples+(19 to "- -,- -,0,0,0"),android=true).v1!!,0.0)
+        assertEquals(0.0,read(samples,skip=19,android=true).v1!!,0.0)
+        // 07/03 muss als 7. März interpretiert werden, nicht als 3. Juli.
+        assertEquals(date.toLocalDate().plusDays(1).atStartOfDay(),read(emptyMap(),android=true).at)
+        // Vorhandene, aber unvollständige Apple-Alarmspalten bleiben wie bisher gekennzeichnet.
+        val apple=read(mapOf(18 to "91,80,0,--,--"))
+        assertTrue(apple.attrs.values.single().contains("O₂-Alarm laut CSV · Unvollständig"))
+        assertTrue(apple.attrs.values.single().contains("Pulsalarm laut CSV · Unvollständig"))
     }
 }

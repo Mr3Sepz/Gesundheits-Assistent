@@ -147,7 +147,7 @@ fun ImportPage(s: AppState) {
             }
             return@Page
         }
-        if (t == null) { Small("WearO2-CSV wird automatisch erkannt. Nur Ereignisdetails und die Anzahl pro Nacht werden übernommen.")
+        if (t == null) { Small("WearO2-CSV aus Android und iOS wird automatisch erkannt. Nur Ereignisdetails und die Anzahl pro Nacht werden übernommen.")
             Text("Die App erkennt Spalten wie Datum, Systolisch oder Vitamin D selbst. Passt etwas nicht, ordnest du es von Hand zu. Das Ergebnis merkt sie sich als Profil für die nächste Datei.")
             if (s.config.profiles.isNotEmpty()) Panel("Gespeicherte Profile") { s.config.profiles.forEach { x -> Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(x.name); Small(x.maps.joinToString(", ") { Importer.targetName(it.target) }) }; IconButton({ Backup.share(ctx, "importprofil-${x.name.replace(Regex("[^A-Za-z0-9äöüÄÖÜß]+"), "-")}.json", "application/json", Json.write(x.toJson()).toByteArray()) }) { Icon(Icons.Default.Share, "Profil teilen") }; IconButton({ Store.config { c -> c.copy(profiles = c.profiles - x) } }) { Icon(Icons.Default.Delete, "Profil löschen") } } } }
             TextButton({ profileFile.launch(arrayOf("*/*")) }) { Text("Profil aus Datei laden") }; return@Page }

@@ -13,6 +13,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.data.*
@@ -34,13 +35,14 @@ fun DiaryTab(s: AppState, now: LocalDateTime) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).clickable { filter = true }.padding(8.dp)) { Text(if (f.active) "Gefiltert: ${list.size} Einträge" else "${list.size} Einträge", fontWeight = FontWeight.SemiBold); Small(if (f.active) listOfNotNull(f.groups.takeIf { it.isNotEmpty() }?.joinToString(", ") { Catalog.get(it)?.short ?: it }, periods.first { it.first == f.days }.second.takeIf { f.days != 0 }, f.text.takeIf { it.isNotBlank() }?.let { "„$it“" }).joinToString(" · ").ifEmpty { "mit geplanten Einträgen" } else "Tippen zum Filtern") }
+            if (list.any { B12Overview.filterId(it.type)==T.VIT_B12 }) B12Info()
             IconButton({ filter = true }) { Icon(if (f.active) Icons.Default.FilterAlt else Icons.Default.FilterList, "Filter") }
             IconButton({ nav.filter = f.copy(table = !f.table) }) { Icon(if (f.table) Icons.Default.ViewAgenda else Icons.Default.TableChart, if (f.table) "Als Liste zeigen" else "Als Tabelle zeigen") }
             IconButton({ Backup.share(ctx, "tagebuch-${LocalDate.now()}.csv", "text/csv", Exporter.csv(list) { s.config.unit(it) }.toByteArray()) }, enabled = list.isNotEmpty()) { Icon(Icons.Default.Share, "Als CSV-Tabelle teilen") }
         }
         if (list.isEmpty()) Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Text(if (f.active) "Kein Eintrag passt zum Filter." else "Dein Tagebuch ist noch leer."); if (f.active) Btn("Filter zurücksetzen", { nav.filter = DiaryFilter(table = f.table) }) else Btn("Werte aus einer Datei importieren", { nav.go(Screen.Import) }) }
         else if (f.table) DataTable(listOf("Datum", "Art", "Wert", "Einheit", "Details", "Notiz"), listOf(120.dp, 170.dp, 100.dp, 80.dp, 220.dp, 200.dp), list.size, { i -> val e = list[i]; val m = Catalog.get(e.type); val u = s.config.unit(e.type)
-            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else if (e.type == T.VACCINE) e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + listOf(Exporter.attrText(e), Labs.label(e,u)).filter { it.isNotBlank() }.joinToString(" · "), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp))
+            listOf(if (e.calculated) "Ø " + e.at.format(dDate) else if (e.type == T.VACCINE) e.at.format(dDate) else e.at.format(dShort), m?.short ?: e.type, Exporter.valueText(e, u, false), m?.unit(u)?.label.orEmpty(), (e.v3?.takeIf { it > 0 && m?.kind == Kind.PRESSURE }?.let { "Puls ${fmt(it)}; " } ?: "") + listOf(Exporter.attrText(e), Labs.label(e,u)).filter { it.isNotBlank() }.joinToString(" · "), e.note) }, { nav.edit(list[it]) }, PaddingValues(bottom = 88.dp), b12Cell = { r, col -> if(col==2) list[r] else null })
         else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
             val groups = list.groupBy { it.at.toLocalDate() }
             groups.forEach { (d, l) ->
@@ -65,9 +67,40 @@ private fun EntryRow(e: Entry, c: Config, now: LocalDateTime, i: Int, onClick: (
             if(e.type==T.LDL && LocalRisk.current.range!=null) Small("Ziel "+LocalRisk.current.range!!.label(m!!.unit(c.unit(e.type))))
             else if (Labs.numeric(m)) Small(Labs.label(e,c.unit(e.type)))
             if (e.pending) Small(if (e.at > now) "Geplant" else if (e.at < now.minusMinutes(30)) "Überfällig – tippen zum Bestätigen" else "Jetzt fällig", levelColor(if (e.at > now) 0 else 3)) }
-        val g = when { e.type==T.LDL && LocalRisk.current.range!=null -> if(LocalRisk.current.range!!.flag(e.v1 ?: 0.0)=="✓") 0 else 3; e.type == T.PRESS -> Pressure.grade(e.v1 ?: 0.0, e.v2 ?: 0.0).takeIf { it > 0 }; Labs.numeric(m) -> LabRange.decode(e.attrs["ref"])?.takeIf { it.valid }?.let { if (it.flag(e.v1 ?: 0.0) == "✓") 0 else 3 }; else -> null }
-        Text(Exporter.valueText(e, c.unit(e.type)), Modifier.widthIn(max = 200.dp).padding(start = 12.dp), fontWeight = FontWeight.SemiBold, color = if (g != null) levelColor(g) else MaterialTheme.colorScheme.onSurface) }
+        val g = when { B12Overview.filterId(e.type)==T.VIT_B12 -> null; e.type==T.LDL && LocalRisk.current.range!=null -> if(LocalRisk.current.range!!.flag(e.v1 ?: 0.0)=="✓") 0 else 3; e.type == T.PRESS -> Pressure.grade(e.v1 ?: 0.0, e.v2 ?: 0.0).takeIf { it > 0 }; Labs.numeric(m) -> LabRange.decode(e.attrs["ref"])?.takeIf { it.valid }?.let { if (it.flag(e.v1 ?: 0.0) == "✓") 0 else 3 }; else -> null }
+        Text(Exporter.valueText(e, c.unit(e.type)), Modifier.widthIn(max = 200.dp).padding(start = 12.dp), fontWeight = FontWeight.SemiBold, color = b12Color(e) ?: if (g != null) levelColor(g) else MaterialTheme.colorScheme.onSurface) }
     if (LocalLook.current == Look.MATERIAL) HorizontalDivider(Modifier.padding(start = 68.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .5f))
+}
+
+@Composable
+private fun b12Color(e: Entry?): Color? {
+    if (e==null || B12Overview.filterId(e.type)!=T.VIT_B12) return null
+    val x = LocalExtra.current
+    return when (Labs.b12Flag(e)) {
+        "↑" -> x.series[4]
+        "↓" -> x.bad
+        "✓" -> x.good
+        "?" -> x.warn
+        else -> null
+    }
+}
+
+@Composable
+fun B12Info() {
+    var open by remember { mutableStateOf(false) }
+    val x = LocalExtra.current
+    IconButton({ open=true }) { Icon(Icons.Default.Info,"Vitamin B12 – Farben erklären",Modifier.size(19.dp)) }
+    if (open) AlertDialog(onDismissRequest={open=false}, title={Text("Vitamin B12")}, text={
+        Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+            Text("Tagebuch und Tabelle",fontWeight=FontWeight.Bold)
+            Text("↓ Rot · unter der Untergrenze",color=x.bad)
+            Text("✓ Grün · im Referenzbereich",color=x.good)
+            Text("↑ Lila · über der Obergrenze",color=x.series[4])
+            Text("Die Farbe bezieht sich auf den jeweiligen Originalwert. Eine Überschreitung allein sagt nichts über die Ursache aus. Individuelle Laborgrenzen haben Vorrang.")
+            Text("Diagramm",fontWeight=FontWeight.Bold)
+            Text("Rot steht für gemessenes Gesamt-B12, Blau für die grobe Schätzung aus HoloTC × 4. Das grüne Band zeigt den Referenzbereich für Gesamt-B12. Die Schätzung wird nicht medizinisch bewertet.")
+        }
+    },confirmButton={TextButton({open=false}) { Text("Schließen") }})
 }
 
 @Composable
@@ -86,10 +119,10 @@ fun FilterDialog(s: AppState, f0: DiaryFilter, onClose: () -> Unit, onApply: (Di
 
 /** Tabelle mit fester Kopfzeile, die seitlich scrollt. */
 @Composable
-fun DataTable(head: List<String>, widths: List<Dp>, count: Int, row: (Int) -> List<String>, onClick: (Int) -> Unit, pad: PaddingValues = PaddingValues(0.dp), modifier: Modifier = Modifier.fillMaxSize()) {
+fun DataTable(head: List<String>, widths: List<Dp>, count: Int, row: (Int) -> List<String>, onClick: (Int) -> Unit, pad: PaddingValues = PaddingValues(0.dp), modifier: Modifier = Modifier.fillMaxSize(), b12Cell: ((Int,Int) -> Entry?)? = null) {
     val x = LocalExtra.current; val look = LocalLook.current; val total = widths.fold(0.dp) { a, b -> a + b }
     Box(modifier.horizontalScroll(rememberScrollState())) { Column(Modifier.width(total + 16.dp)) {
         Row(Modifier.fillMaxWidth().background(if (look == Look.MATERIAL) MaterialTheme.colorScheme.surfaceContainerHigh else if (look == Look.ORIGINAL) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background).then(if (look == Look.CLASSIC) Modifier.bevel() else Modifier).padding(horizontal = 8.dp, vertical = 10.dp)) { head.forEachIndexed { i, h -> Text(h, Modifier.width(widths[i]).padding(end = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 2) } }
-        LazyColumn(Modifier.fillMaxWidth(), contentPadding = pad) { items(count) { r -> Row(Modifier.fillMaxWidth().background(if (r % 2 == 0) x.rowA else x.rowB).clickable { onClick(r) }.padding(horizontal = 8.dp, vertical = 12.dp)) { row(r).forEachIndexed { i, t -> Text(t, Modifier.width(widths[i]).padding(end = 8.dp), style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis) } }; HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } }
+        LazyColumn(Modifier.fillMaxWidth(), contentPadding = pad) { items(count) { r -> Row(Modifier.fillMaxWidth().background(if (r % 2 == 0) x.rowA else x.rowB).clickable { onClick(r) }.padding(horizontal = 8.dp, vertical = 12.dp)) { row(r).forEachIndexed { i, t -> val cell = b12Cell?.invoke(r,i); Text(t, Modifier.width(widths[i]).padding(end = 8.dp), color = b12Color(cell) ?: LocalContentColor.current, style = MaterialTheme.typography.bodyMedium, maxLines = if(cell?.let { B12Overview.filterId(it.type)==T.VIT_B12 }==true) 6 else 3, overflow = TextOverflow.Ellipsis) } }; HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant) } }
     } }
 }

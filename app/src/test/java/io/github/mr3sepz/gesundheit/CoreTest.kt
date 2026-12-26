@@ -122,6 +122,9 @@ class CoreTest {
             val limits = LabRange("Indiv", 40.0,86.0)
             val item = Labs.snapshot(entries.first { it.type==type },mapOf(type to limits.encode()),Person())
             assertTrue(Labs.label(item,0).endsWith("↑"))
+            assertEquals("↑",Labs.b12Flag(item))
+            assertEquals("↓",Labs.b12Flag(item.copy(v1=39.9)))
+            assertEquals("✓",Labs.b12Flag(item.copy(v1=40.0)))
             assertTrue(Labs.label(item.copy(v1=86.0),0).endsWith("✓"))
         }
         assertEquals("↑",Labs.auto(T.VIT_B12,Person(),now.toLocalDate()).flag(1055.0))

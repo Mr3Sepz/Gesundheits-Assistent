@@ -84,6 +84,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
+            if (combinedB12) B12Info()
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
@@ -103,7 +104,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             val cols = listOf("Datum") + shown.map { m -> val u = m.unit(s.config.unit(m.id)); m.short.removePrefix("Blutdruck ") + if (u.label.isNotEmpty()) "\n(${u.label})" else "" } + if (pulse) listOf("Puls") else emptyList()
             DataTable(cols, listOf(124.dp) + shown.map { 112.dp } + if (pulse) listOf(if (shown.size > 1) 150.dp else 64.dp) else emptyList(), rows.size, { i -> val (at, l) = rows[i]
                 listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + (if(m.id==T.LDL && ldlGoal!=null) ldlGoal.label(m.unit(s.config.unit(m.id)))+" "+ldlGoal.flag(it.v1 ?: 0.0) else Labs.label(it,s.config.unit(m.id))).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
-                { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
+                { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth(), b12Cell = { row,col ->
+                    val id = shown.getOrNull(col-1)?.id
+                    if (id==T.VIT_B12 || id==T.HOLO_TC) rows[row].second.singleOrNull { it.type==id } else null
+                }) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head(); if(Sel.cat!=Cat.WEAR && T.ALCOHOL !in chosen) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
         if(Sel.cat==Cat.WEAR) Choice("Darstellung",listOf(false to "Ereignisse/Nacht",true to "Einzelereignisse"),Sel.wearIndividual,{ Sel.wearIndividual=it })

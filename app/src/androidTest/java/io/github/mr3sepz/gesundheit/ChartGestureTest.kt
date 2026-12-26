@@ -55,6 +55,13 @@ class ChartGestureTest {
         rule.onNodeWithText("pmol/l – Punkt antippen für Anzeigewert").assertExists()
     }
 
+    @Test fun b12LegendExplainsUpperLimit() {
+        rule.setContent { AppTheme(Config()) { B12Info() } }
+        rule.onNodeWithContentDescription("Vitamin B12 – Farben erklären").performClick()
+        rule.onNodeWithText("↑ Lila · über der Obergrenze").assertExists()
+        rule.onNodeWithText("Schließen").performClick()
+        rule.onNodeWithText("↑ Lila · über der Obergrenze").assertDoesNotExist()
+    }
     @Test fun halfHourly() = play(400, 30, false)
     @Test fun oneYearWithTrend() = play(60, 8761, true)
     // Bei diesen Zeiträumen liegt die Obergrenze durch Rundung unter der Untergrenze; Version 1.0.0 stürzte hier ab.

@@ -80,11 +80,18 @@ object Labs {
         val ref = defaults[e.type] ?: auto(e.type,person,e.at.toLocalDate()).encode()
         return e.copy(attrs=e.attrs + ("ref" to ref))
     }
+    fun b12Flag(e: Entry): String {
+        if (B12Overview.filterId(e.type)!=T.VIT_B12) return ""
+        val value = e.v1 ?: return ""
+        val ref = LabRange.decode(e.attrs["ref"])?.takeIf { it.valid } ?: return ""
+        return ref.flag(value)
+    }
+
     fun label(e: Entry, unit: Int): String {
         val m = Catalog.get(e.type) ?: return ""
         if (!numeric(m)) return ""
         val r = LabRange.decode(e.attrs["ref"]) ?: return "Keine Referenz"
-        return r.label(m.unit(unit)).trim() + (e.v1?.let { " " + r.flag(it) } ?: "")
+        return r.label(m.unit(unit)).trim() + (e.v1?.let { " " + (if (B12Overview.filterId(e.type)==T.VIT_B12) b12Flag(e) else r.flag(it)) } ?: "")
     }
 }
 

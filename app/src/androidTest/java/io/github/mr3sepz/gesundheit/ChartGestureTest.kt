@@ -40,7 +40,7 @@ class ChartGestureTest {
         val estimated = Series("Holo-TC × 4 (geschätzt)", Color.Red,
             listOf(t.plusDays(1) to 200.0), style=PlotStyle.POINTS)
         rule.setContent { AppTheme(Config()) {
-            LineChart(listOf(measured, estimated), emptyList(), "pmol/l", true)
+            LineChart(listOf(measured, estimated), emptyList(), "pmol/l", true, bands=listOf(Band(t,110.0,290.0,"Test")), joinPoints=true)
         } }
         val chart=rule.onNodeWithContentDescription("Diagramm.", substring=true)
         chart.assertExists()

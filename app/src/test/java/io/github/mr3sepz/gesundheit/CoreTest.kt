@@ -111,6 +111,22 @@ class CoreTest {
         assertNull(B12Overview.totalPmol(Entry(type=T.VIT_D, at=now, v1=20.0)))
     }
 
+    @Test fun b12FilterAndIndividualUpperLimits() {
+        val both = setOf(T.VIT_B12,T.HOLO_TC)
+        assertEquals(setOf(T.VIT_B12),B12Overview.filters(both))
+        assertEquals(both,B12Overview.expanded(B12Overview.filters(listOf(T.HOLO_TC))))
+        val entries = (both + T.VIT_D).map { Entry(type=it, at=now, v1=87.0) }
+        for (type in both) {
+            val filter = io.github.mr3sepz.gesundheit.ui.DiaryFilter(types=setOf(type))
+            assertEquals(both,filter.apply(entries,now).map { it.type }.toSet())
+            val limits = LabRange("Indiv", 40.0,86.0)
+            val item = Labs.snapshot(entries.first { it.type==type },mapOf(type to limits.encode()),Person())
+            assertTrue(Labs.label(item,0).endsWith("↑"))
+            assertTrue(Labs.label(item.copy(v1=86.0),0).endsWith("✓"))
+        }
+        assertEquals("↑",Labs.auto(T.VIT_B12,Person(),now.toLocalDate()).flag(1055.0))
+    }
+
     @Test fun medication() {
         val p = MedPlan(1, "A", 5.0, track=true, alert=true, start = LocalDateTime.of(2030, 1, 9, 12, 0), times = listOf(LocalTime.of(8, 0) to 1.0, LocalTime.of(20, 0) to 0.5))
         val m = Med.missing(listOf(p), emptyList(), now, 2); assertEquals(listOf("2030-01-09T20:00", "2030-01-10T08:00", "2030-01-10T20:00", "2030-01-11T08:00", "2030-01-11T20:00"), m.map { it.at.toString() })

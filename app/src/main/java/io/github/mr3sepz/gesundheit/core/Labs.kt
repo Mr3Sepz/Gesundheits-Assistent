@@ -93,6 +93,9 @@ object Labs {
  * https://doi.org/10.1093/jn/nxy201 – hier vereinfachend 25 %, individuell variabel.
  */
 object B12Overview {
+    fun filterId(id: String) = if (id == T.HOLO_TC) T.VIT_B12 else id
+    fun filters(ids: Collection<String>) = ids.mapTo(linkedSetOf(), ::filterId)
+    fun expanded(ids: Set<String>) = if (T.VIT_B12 in ids) ids + T.HOLO_TC else ids
     const val HOLO_FRACTION = 0.25
     fun totalPmol(e: Entry): Double? = e.v1?.let { value ->
         when (e.type) {

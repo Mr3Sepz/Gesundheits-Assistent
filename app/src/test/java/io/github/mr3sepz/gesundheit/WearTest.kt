@@ -60,4 +60,22 @@ class WearTest {
         assertEquals(2,merged.attrs.size)
         assertTrue(WearO2.changes(listOf(e),listOf(merged)).isEmpty())
     }
+
+    @Test fun replaceNightAndKeepExactTimes() {
+        val old=read(mapOf(18 to "91,80,0,0,0",55 to "91,80,0,0,0")).copy(id=9)
+        val other=read(mapOf(18 to "91,80,0,0,0"),base=date.plusDays(1)).copy(id=10)
+        val fresh=read(mapOf(55 to "91,80,0,0,0"))
+        assertEquals(listOf(date.plusSeconds(18*4L),date.plusSeconds(55*4L)),WearO2.eventTimes(listOf(old)))
+        assertEquals(listOf(date.plusSeconds(55*4L)),WearO2.eventTimes(listOf(fresh)))
+        val replaced=WearO2.changes(listOf(fresh),listOf(old,other),replace=true).single()
+        assertEquals(old.id,replaced.id)
+        assertEquals(fresh.attrs,replaced.attrs)
+        assertEquals(1.0,replaced.v1!!,0.0)
+        assertTrue(WearO2.changes(listOf(fresh),listOf(replaced,other),replace=true).isEmpty())
+        val zero=WearO2.changes(listOf(read(emptyMap())),listOf(replaced,other),replace=true).single()
+        assertEquals(old.id,zero.id)
+        assertEquals(0.0,zero.v1!!,0.0)
+        assertTrue(zero.attrs.isEmpty())
+        assertEquals(listOf(zero,other),Backup.parse(Backup.create(AppState(entries=listOf(zero,other)))).entries.sortedBy { it.at })
+    }
 }

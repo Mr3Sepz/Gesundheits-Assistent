@@ -145,4 +145,32 @@ class ChartGestureTest {
         rule.onNodeWithContentDescription("WearO2-Regel anzeigen").performClick()
         rule.onNodeWithText("Experimentelles Monitoring").assertDoesNotExist()
     }
+
+    @Test fun wearAndAlcoholTracks() {
+        val time=LocalDateTime.of(2040,3,7,23,59,12)
+        val day=time.toLocalDate()
+        val night=Entry(type=T.WEAR,at=day.plusDays(1).atStartOfDay(),v1=1.0,attrs=mapOf(time.toString() to "Testereignis"))
+        val track=DoseTrack("Alkohol","g",day,day.plusDays(1),mapOf(day to 12.0,day.plusDays(1) to 0.0),true)
+        rule.setContent { AppTheme(Config()) {
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+                WearChart(listOf(night),Color.Blue,true,track)
+            }
+        } }
+        rule.onNodeWithText("Alarmnahe O₂-Einzelereignisse").assertExists()
+        rule.onNodeWithContentDescription("Diagramm.",substring=true).assertExists()
+        rule.onNodeWithContentDescription("Alkohol (g/Tag)",substring=true).performScrollTo().assertIsDisplayed()
+    }
+    @Test fun alcoholAndWearEvents() {
+        val day=java.time.LocalDate.of(2040,3,7)
+        val mark=day.atTime(23,59,12)
+        val track=DoseTrack("O₂","Ereignisse",day,day.plusDays(1),mapOf(day.plusDays(1) to 1.0),wear=true,eventTimes=listOf(mark))
+        val series=Series("Alkohol",Color.Blue,listOf(AlcoholDay.start(day) to 10.0,AlcoholDay.start(day.plusDays(1)) to 0.0),style=PlotStyle.DAY_BAR)
+        rule.setContent { AppTheme(Config()) {
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+                LineChart(listOf(series),emptyList(),"g",false,track=track)
+            }
+        } }
+        rule.onNodeWithContentDescription("Diagramm.",substring=true).assertExists()
+        rule.onNodeWithContentDescription("O₂-Einzelereignisse",substring=true).performScrollTo().assertIsDisplayed()
+    }
 }

@@ -19,12 +19,20 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
-data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet())
+enum class PlotStyle { LINE, DAY_BAR, EVENT }
+
+data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE)
 data class Band(val at: LocalDateTime, val low: Double?, val high: Double?, val label: String)
 data class Ref(val value: Double, val label: String, val color: Color)
 
 private fun LocalDateTime.sec() = toEpochSecond(ZoneOffset.UTC).toDouble()
 private fun Double.time(): LocalDateTime = LocalDateTime.ofEpochSecond(toLong(), 0, ZoneOffset.UTC)
+private val eventStamp=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
+private fun Series.stamp(time:LocalDateTime) = when(style) {
+    PlotStyle.EVENT -> time.format(eventStamp)
+    PlotStyle.DAY_BAR -> time.format(Exporter.dt)+" bis "+time.plusDays(1).format(Exporter.dt)
+    else -> time.format(Exporter.dt)
+}
 
 fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.pow(floor(log10(raw))); val f = raw / p; return p * when { f <= 1 -> 1.0; f <= 2 -> 2.0; f <= 5 -> 5.0; else -> 10.0 } }
 
@@ -33,22 +41,31 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null) {
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
-    val lo = data.minOf { it.points.first().first.sec() }; val hi = data.maxOf { it.points.last().first.sec() }; val pad = max((hi - lo) * 0.03, 3600.0 * 3)
-    val full = if (track==null) Viewport(lo-pad,hi+pad) else
-        Viewport(track.from.atStartOfDay().sec(),track.to.plusDays(1).atStartOfDay().sec())
+    val bars=data.any { it.style==PlotStyle.DAY_BAR }
+    val precise=data.any { it.style==PlotStyle.EVENT } || track?.eventTimes!=null
+    val minimum=if(precise) 60.0 else Viewport.MIN_SPAN
+    val lo = data.minOf { it.points.first().first.sec() }
+    val hi = data.maxOf { s -> s.points.last().first.let { if(s.style==PlotStyle.DAY_BAR) it.plusDays(1) else it }.sec() }
+    val pad = max((hi - lo) * 0.03, if(precise) 1800.0 else 3600.0 * 3)
+    val full = if (track==null) {
+        if(bars) Viewport(lo,hi) else Viewport(lo-pad,hi+pad)
+    } else Viewport(minOf(lo,track.start(track.from).sec(),track.eventTimes?.firstOrNull()?.sec() ?: lo),
+        maxOf(hi,track.start(track.to.plusDays(1)).sec(),(track.eventTimes?.lastOrNull()?.sec() ?: hi)))
     var vertical by remember(full,series) { mutableStateOf<Viewport?>(null) }
     var lower by remember(track) { mutableStateOf<Viewport?>(null) }
     var selectedDay by remember(track) { mutableStateOf<LocalDate?>(null) }
+    var selectedEvent by remember(track) { mutableStateOf<LocalDateTime?>(null) }
     var view by remember(full) { mutableStateOf(full) }; val x0 = view.from; val x1 = view.to
     var pick by remember(series,track) { mutableStateOf<Triple<Series, LocalDateTime, Double>?>(null) }
     val tm = rememberTextMeasurer(); val c = MaterialTheme.colorScheme; val st = MaterialTheme.typography.labelSmall.copy(color = c.onSurfaceVariant)
-    val vis = data.flatMap { s -> s.points.filter { it.first.sec() in x0..x1 }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
+    val vis = data.flatMap { s -> s.points.filter { (it.first.sec() in x0..x1 || s.style==PlotStyle.DAY_BAR && it.first.sec()<x0 && it.first.plusDays(1).sec()>x0) }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
     val near = refs.filter { it.value in vis.min() - (vis.max() - vis.min() + vis.max() * 0.15)..vis.max() + (vis.max() - vis.min() + vis.max() * 0.15) }
     var y0 = min(vis.min(), near.minOfOrNull { it.value } ?: 1e300); var y1 = max(vis.max(), near.maxOfOrNull { it.value } ?: -1e300)
     bands.filter { it.at.sec() in x0..x1 }.forEach { b ->
         b.low?.let { y0 = min(y0,it); y1=max(y1,it) }
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
     }
+    if(bars || data.any { it.style==PlotStyle.EVENT }) y0=min(0.0,y0)
     if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; var step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
     val signed=data.any { it.signed || it.points.any { p -> p.second<0 } }
     val automatic = Viewport(if(signed) y0 else max(0.0,y0),y1)
@@ -60,9 +77,9 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val right = if (track==null) 0f else with(androidx.compose.ui.platform.LocalDensity.current) { 43.dp.toPx() }
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
-    fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null }
+    fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
     Column(modifier) {
-        Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.second.format(Exporter.dt)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+        Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
         val currentLeft by rememberUpdatedState(left)
         val currentAuto by rememberUpdatedState(automatic)
@@ -71,11 +88,18 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             .pointerInput(full,bottom,series,track) { detectTapGestures(onDoubleTap = { reset() }) { o ->
                 val w = (size.width - currentLeft - right).coerceAtLeast(1f); val h = size.height - bottom.toPx()
                 val (cd, a0, a1) = cur
-                pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t -> t to hypot((currentLeft + (t.second.sec() - view.from) / view.span * w - o.x), (h - (t.third - a0) / (a1 - a0) * h - o.y)) }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first
-                selectedDay = pick?.second?.toLocalDate()
+                pick = cd.flatMap { s -> s.points.map { Triple(s, it.first, it.second) } }.map { t ->
+                    val x=currentLeft+(t.second.sec()-view.from)/view.span*w
+                    val y=h-(t.third-a0)/(a1-a0)*h
+                    val dx=if(t.first.style==PlotStyle.DAY_BAR) o.x.toDouble().coerceIn(x,x+86400.0/view.span*w)-o.x else x-o.x
+                    val dy=if(t.first.style!=PlotStyle.LINE) o.y.toDouble().coerceIn(min(y,h.toDouble()),max(y,h.toDouble()))-o.y else y-o.y
+                    t to hypot(dx,dy)
+                }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first
+                selectedDay = pick?.second?.let { if(track?.eventTimes!=null) it.plusHours(12).toLocalDate() else track?.dayAt(it) ?: it.toLocalDate() }
+                selectedEvent=null
             } }
             .plotGestures(full,left,right,bottom) { zx,zy,fx,fy,dx,dy ->
-                view = view.change(full,zx,fx,dx)
+                view = view.change(full,zx,fx,dx,minimum)
                 if (zy!=1.0 || vertical!=null) {
                     val bounds = currentAuto
                     val next = (vertical ?: bounds).vertical(bounds,zy,fy,dy,signed)
@@ -106,6 +130,25 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 refs.forEach { r -> drawLine(r.color.copy(alpha = .8f), Offset(left, py(r.value)), Offset(size.width, py(r.value)), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f)))
                     val t = tm.measure(r.label, st.copy(color = r.color)); drawText(t, topLeft = Offset(left+w - t.size.width - 6, py(r.value) - t.size.height)) }
                 data.forEach { s ->
+                    if(s.style==PlotStyle.DAY_BAR) {
+                        s.points.filter { (it.first.sec()<=x1 && it.first.plusDays(1).sec()>=x0) && it.first.toLocalDate() !in s.absent }.forEach { (at,value) ->
+                            val leftBar=px(at)
+                            val rightBar=px(at.plusDays(1))
+                            val top=py(value)
+                            val base=py(0.0)
+                            if(value==0.0) drawLine(s.color,Offset(leftBar,base-1),Offset(rightBar,base-1),2.dp.toPx())
+                            else drawRect(s.color.copy(alpha=.78f),Offset(leftBar,top),Size((rightBar-leftBar-1).coerceAtLeast(1f),(base-top).coerceAtLeast(0f)))
+                        }
+                        return@forEach
+                    }
+                    if(s.style==PlotStyle.EVENT) {
+                        s.points.filter { it.first.sec() in x0..x1 }.forEach { (at,value) ->
+                            val x=px(at); val y=py(value)
+                            if(value==0.0) drawCircle(s.color,3.dp.toPx(),Offset(x,y-2))
+                            else drawLine(s.color,Offset(x,py(0.0)),Offset(x,y),2.dp.toPx())
+                        }
+                        return@forEach
+                    }
                     fun line(p: List<Pair<LocalDateTime, Double>>) = Path().apply { view.clip(p.map { it.first.sec() to it.second }).forEachIndexed { i, (x, v) -> val o = Offset((left + (x - x0) / (x1 - x0) * w).toFloat(), py(v)); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
                     val shown = s.points.filter { it.first.sec() in x0..x1 }; val many = shown.size > 150
                     drawPath(line(s.points), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
@@ -122,34 +165,46 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         }
         if (track!=null) {
             val green = if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
-            val limit = (track.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
+            val individual=track.eventTimes!=null
+            val limit = if(individual) 1.0 else (track.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
             val base = Viewport(0.0,limit*1.12)
             val scale = lower ?: base
             val tick = niceStep(scale.span,3)
-            Text(if(track.alcohol) "Alkohol (g/Tag)" else "Tagesdosis laut Plan · ${track.name} (${track.unit})",color=green,style=MaterialTheme.typography.titleSmall)
+            val trackLabel=when {
+                track.alcohol -> "Alkohol (g/Tag)"
+                individual -> "O₂-Einzelereignisse"
+                track.wear -> "O₂-Ereignisse/Nacht"
+                else -> "Tagesdosis laut Plan · ${track.name} (${track.unit})"
+            }
+            Text(trackLabel,color=green,style=MaterialTheme.typography.titleSmall)
+            selectedEvent?.let { Small("O₂-Ereignis · "+it.format(eventStamp)) }
             selectedDay?.let { d ->
-                val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else "Keine Planangabe"
+                val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else if(track.wear) "Keine Messnacht" else "Keine Planangabe"
                 val sample = pick?.second
                 val readings = if (sample==null) "" else data.mapNotNull { s ->
                     s.points.firstOrNull { it.first==sample }?.let { s.name+" "+if(d in s.absent) "–" else fmtShort(it.second) }
                 }.joinToString(" · ")
-                Small(listOf(d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
+                Small(listOf(if(track.alcohol) track.start(d).format(Exporter.dt)+" – "+track.start(d.plusDays(1)).format(Exporter.dt) else d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }
-            if (!track.alcohol && track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
+            if(track.wear && track.values.isEmpty() && track.eventTimes.orEmpty().isEmpty()) Small("Keine Messnacht in diesem Zeitraum.")
+            else if (!track.wear && !track.alcohol && track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
             Canvas(Modifier.fillMaxWidth().height(132.dp)
-                .semantics { contentDescription=if(track.alcohol) "Alkohol in g. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." else "Tagesdosis laut Plan, ${track.name} in ${track.unit}. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
+                .semantics { contentDescription="$trackLabel. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
                 .pointerInput(full,track,series) { detectTapGestures(onDoubleTap={ reset() }) { o ->
                     val fraction = ((o.x-currentLeft)/(size.width-currentLeft-right)).coerceIn(0f,0.999999f)
                     val tapped = view.from+fraction*view.span
-                    val day = tapped.time().toLocalDate()
-                    selectedDay=day
+                    val day = track.dayAt(tapped.time())
+                    selectedEvent = track.eventTimes?.filter { it.sec() in view.from..view.to }
+                        ?.minByOrNull { abs(it.sec()-tapped) }
+                        ?.takeIf { abs(it.sec()-tapped)/view.span*(size.width-currentLeft-right)<32.dp.toPx() }
+                    selectedDay=if(individual) (selectedEvent ?: tapped.time()).plusHours(12).toLocalDate() else day
                     pick=cur.first.asSequence().flatMap { series ->
-                        series.points.asSequence().filter { it.first.toLocalDate()==day }
+                        series.points.asSequence().filter { if(track.alcohol) track.dayAt(it.first)==day else it.first.toLocalDate()==day }
                             .map { Triple(series,it.first,it.second) }
                     }.minByOrNull { abs(it.second.sec()-tapped) }
                 } }
                 .plotGestures(full,left,right,28.dp) { zx,zy,fx,fy,dx,dy ->
-                    view=view.change(full,zx,fx,dx)
+                    view=view.change(full,zx,fx,dx,minimum)
                     lower=(lower ?: base).vertical(base,zy,fy,dy)
                 }) {
                 val h = size.height-28.dp.toPx()
@@ -173,21 +228,52 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 }
                 clipRect(left,0f,left+w,h+3) {
                     val path=Path()
-                    var day=x0.time().toLocalDate()
-                    var connected=false
-                    while (day<=x1.time().toLocalDate()) {
-                        val value=track.plotValue(day)
-                        val a=x(day.atStartOfDay().sec())
-                        day=day.plusDays(1)
-                        if (value==null) { connected=false; continue }
-                        if (connected) path.lineTo(a,y(value)) else path.moveTo(a,y(value))
-                        path.lineTo(x(day.atStartOfDay().sec()),y(value))
-                        connected=true
+                    if(individual) {
+                        track.eventTimes.orEmpty().filter { it.sec() in x0..x1 }.forEach { at ->
+                            val px=x(at.sec())
+                            drawLine(green,Offset(px,y(0.0)),Offset(px,y(1.0)),2.dp.toPx())
+                        }
+                        track.values.filterValues { it==0.0 }.keys.forEach { day ->
+                            val px=x(day.atStartOfDay().sec())
+                            if(px in left..left+w) drawCircle(green,3.dp.toPx(),Offset(px,y(0.0)-2))
+                        }
+                    } else if(track.wear) {
+                        var prev: Pair<LocalDate,Double>?=null
+                        track.values.toSortedMap().forEach { (day,value) ->
+                            val px=x(day.atStartOfDay().sec())
+                            val py=y(value)
+                            prev?.let { (d,v) -> if(d.plusDays(1)==day) drawLine(green,Offset(x(d.atStartOfDay().sec()),y(v)),Offset(px,py),2.dp.toPx()) }
+                            if(px in left..left+w) drawCircle(green,3.dp.toPx(),Offset(px,if(value==0.0) py-2 else py))
+                            prev=day to value
+                        }
+                    } else {
+                        var day=track.dayAt(x0.time())
+                        var connected=false
+                        while (day<=track.dayAt(x1.time())) {
+                            val value=track.plotValue(day)
+                            val a=x(track.start(day).sec())
+                            day=day.plusDays(1)
+                            if (value==null) { connected=false; continue }
+                            val b=x(track.start(day).sec())
+                            if(track.alcohol) {
+                                if(value==0.0) drawLine(green,Offset(a,y(0.0)-1),Offset(b,y(0.0)-1),2.dp.toPx())
+                                else drawRect(green.copy(alpha=.78f),Offset(a,y(value)),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-y(value)).coerceAtLeast(0f)))
+                            } else {
+                                if (connected) path.lineTo(a,y(value)) else path.moveTo(a,y(value))
+                                path.lineTo(b,y(value))
+                                connected=true
+                            }
+                        }
+                        if(!track.alcohol) drawPath(path,green,style=Stroke(2.dp.toPx()))
                     }
-                    drawPath(path,green,style=Stroke(2.dp.toPx()))
                 }
             }
-            Small(if(track.alcohol) "– = keine Angabe (als 0 gezeichnet) · 0 g = alkoholfrei" else "0 = Pause laut Plan · Lücke = keine eindeutige Angabe")
+            Small(when {
+                track.alcohol -> "12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei"
+                individual -> "Markierung = Ereignisbeginn · Punkt bei 0 = Messnacht ohne Ereignis"
+                track.wear -> "0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht"
+                else -> "0 = Pause laut Plan · Lücke = keine eindeutige Angabe"
+            })
         }
         Small("Mit zwei Fingern zoomen · Doppeltippen zum Zurücksetzen")
     }
@@ -199,6 +285,12 @@ fun smooth(p: List<Pair<LocalDateTime, Double>>) = p.indices.map { i -> val k = 
 private fun ticks(a: Double, b: Double, n: Int): Pair<List<Double>, DateTimeFormatter> {
     val d = (b - a) / 86400.0 / n
     fun f(p: String) = DateTimeFormatter.ofPattern(p, java.util.Locale.GERMANY)
+    if(d<1.0/24) {
+        val step=listOf(10,15,30,60,120,300,600,900,1800,3600).first { it>=d*86400 || it==3600 }.toDouble()
+        val l=ArrayList<Double>(); var t=ceil(a/step)*step
+        while(t<=b) { l+=t; t+=step }
+        return l to f(if(step<60) "HH:mm:ss" else "HH:mm")
+    }
     if (d < 0.75) { val h = listOf(1, 2, 3, 6, 12, 24).first { it / 24.0 >= d || it == 24 } * 3600.0; var t = ceil(a / h) * h; val l = ArrayList<Double>(); while (t <= b) { l += t; t += h }; return l to f(if ((b - a) > 86400 * 1.5) "dd.MM. HH'h'" else "HH:mm") }
     if (d < 25) { val s = listOf(1, 2, 3, 7, 14, 28).first { it >= d || it == 28 } * 86400.0; var t = ceil(a / 86400) * 86400; val l = ArrayList<Double>(); while (t <= b) { l += t; t += s }; return l to f("dd.MM.") }
     val m = listOf(1, 2, 3, 6, 12, 24, 60, 120).first { it * 30.4 >= d || it == 120 }.toLong(); var t = a.time().toLocalDate().withDayOfMonth(1).plusMonths(1); if (m >= 12) t = LocalDate.of(t.year + (if (t.monthValue > 1) 1 else 0), 1, 1)

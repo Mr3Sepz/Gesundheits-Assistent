@@ -57,11 +57,11 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
     var hh by remember { mutableStateOf(e?.v1?.let { "${it.toInt() / 60}" } ?: "0") }; var mm by remember { mutableStateOf(e?.v1?.let { "${Math.round(it).toInt() % 60}" } ?: "30") }
     val dur = (parseNumber(hh.ifBlank { "0" }) ?: -1.0) * 60 + (parseNumber(mm.ifBlank { "0" }) ?: -10000.0)
     var dose by remember { mutableStateOf(e?.v1?.takeIf { it > 0 && type == T.MED }?.let { fmtShort(it) } ?: "") }; var amount by remember { mutableStateOf(e?.v2?.let { fmtShort(it) } ?: "1") }
-    val future = at > LocalDateTime.now().plusMinutes(5) && !(avg && at.toLocalDate() <= now.toLocalDate()) && !(type == T.MED && attrs["status"] == Med.SCHEDULED)
+    val future = (if(type==T.ALCOHOL) at.toLocalDate()>now.toLocalDate() else at > LocalDateTime.now().plusMinutes(5)) && !(avg && at.toLocalDate() <= now.toLocalDate()) && !(type == T.MED && attrs["status"] == Med.SCHEDULED)
     val duplicate = type == T.ALCOHOL && s.entries.any { it.type == type && it.at.toLocalDate()==at.toLocalDate() && it.id != e?.id }
     val ok = !duplicate && !future && when (m.kind) { Kind.PRESSURE -> base.first != null && dia.first != null && base.first!! > dia.first!! && pulse.second == null; Kind.VALUE -> base.first != null; Kind.DURATION -> dur in 1.0..1440.0
         Kind.MEDICATION -> !attrs["name"].isNullOrBlank() && Med.fraction(amount) != null && (dose.isBlank() || parseNumber(dose) != null); Kind.NOTE -> note.isNotBlank(); else -> true }
-    fun build(): Entry { val x = (e ?: Entry(type = type, at = at)).copy(at = if (avg) Pressure.stamp(type, at.toLocalDate()) else at, note = note.trim(), attrs = attrs.filterValues { it.isNotEmpty() }.let { if (avg) it - "calc" - "n" - "full" else it }.toMap(), source = if (avg) "" else e?.source ?: "")
+    fun build(): Entry { val x = (e ?: Entry(type = type, at = at)).copy(at = if (avg) Pressure.stamp(type, at.toLocalDate()) else if(type==T.ALCOHOL) AlcoholDay.start(at.toLocalDate()) else at, note = note.trim(), attrs = attrs.filterValues { it.isNotEmpty() }.let { if (avg) it - "calc" - "n" - "full" else it }.toMap(), source = if (avg) "" else e?.source ?: "")
         return when (m.kind) { Kind.PRESSURE -> x.copy(v1 = base.first, v2 = dia.first, v3 = pulse.first); Kind.VALUE -> x.copy(v1 = base.first); Kind.DURATION -> x.copy(v1 = dur); Kind.MEDICATION -> x.copy(v1 = parseNumber(dose) ?: 0.0, v2 = Med.fraction(amount)); Kind.STOOL -> x.copy(v1 = i1.toDouble(), v2 = i2.toDouble()); else -> x.copy(v1 = i1.toDouble()) } }
     fun save() { tried = true; if (!ok) return; if (unit != s.config.unit(type)) Store.config { it.copy(units = it.units + (type to unit)) }; val item = build()
         rememberDefaults(refs)
@@ -69,7 +69,8 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
     Page(m.name, nav::back, actions = { if (e != null) IconButton({ del = true }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", ::save, primary = true) }) {
         if (e?.calculated == true) Panel { Text("Dieser Durchschnitt wurde aus ${e.attrs["n"]} Messungen berechnet. Speicherst du ihn hier, gilt er als von Hand eingetragen und wird nicht mehr automatisch aktualisiert.") }
         else if (m.hint.isNotEmpty()) Small(m.hint)
-        if (avg || type==T.ALCOHOL) DateField("Tag", at.toLocalDate(), { at = if(type==T.ALCOHOL) it.atStartOfDay() else it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
+        if (avg || type==T.ALCOHOL) DateField("Tag", at.toLocalDate(), { at = if(type==T.ALCOHOL) AlcoholDay.start(it) else it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
+        if (type == T.ALCOHOL) Small("Zeitraum: 12 Uhr dieses Tages bis 12 Uhr am Folgetag.")
         if (type == T.PRESS_NIGHT) Small("Gemeint ist der Tag, an dessen Abend die Nacht beginnt.")
         if (duplicate) {
             val existing=s.entries.first { it.type==type && it.at.toLocalDate()==at.toLocalDate() && it.id!=e?.id }

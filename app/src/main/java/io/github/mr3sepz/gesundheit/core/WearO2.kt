@@ -106,13 +106,18 @@ object WearO2 {
         }
     }
 
-    /** Gleiche Nacht auch bei aufgeteilten Dateien nur einmal speichern. */
-    fun changes(incoming:List<Entry>,existing:List<Entry>):List<Entry> {
+    /** Die Schlüssel der Ereignisdetails sind bereits seit 1.7 sekundengenaue lokale Zeitstempel. */
+    fun eventTimes(entries: List<Entry>): List<LocalDateTime> = entries.filter { it.type == T.WEAR }
+        .flatMap { e -> e.attrs.keys.mapNotNull { runCatching { LocalDateTime.parse(it) }.getOrNull() } }
+        .distinct().sorted()
+
+    /** Gleiche Nacht auch bei aufgeteilten Dateien nur einmal speichern. Beim Ersetzen nur die neu ausgewertete Nacht übernehmen. */
+    fun changes(incoming:List<Entry>,existing:List<Entry>,replace:Boolean=false):List<Entry> {
         val known=existing.filter { it.type==T.WEAR }.associateBy { it.at }
         return incoming.mapNotNull { item ->
             val old=known[item.at] ?: return@mapNotNull item
-            val merged=old.attrs+item.attrs
-            if(merged==old.attrs) null else old.copy(attrs=merged,v1=merged.size.toDouble())
+            val merged=if(replace) item.attrs else old.attrs+item.attrs
+            if(merged==old.attrs && old.v1==merged.size.toDouble()) null else old.copy(attrs=merged,v1=merged.size.toDouble())
         }
     }
 }

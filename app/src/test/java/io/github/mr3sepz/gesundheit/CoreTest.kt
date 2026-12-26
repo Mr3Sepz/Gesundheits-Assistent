@@ -31,6 +31,19 @@ class CoreTest {
         assertEquals(p, ImportProfile.fromJson(Json.obj(Json.write(p.toJson()))))
     }
 
+    @Test fun overlappingWatchImportKeepsOnlyNewReadings() {
+        val t = TableReader.read(watch.toByteArray())
+        val p = Importer.suggest(t)
+        val half = Importer.run(t.copy(rows=t.rows.take(2)),p).entries
+        val rest = Importer.run(t,p,half)
+        assertEquals(2,rest.duplicates)
+        assertEquals(2,rest.entries.size)
+        val all = half + rest.entries
+        val calculated = Pressure.averages(all,BpRules(),Importer.affectedDays(rest.entries,BpRules()))
+        assertEquals(115.0,calculated.first { it.type==T.PRESS_24H }.v1!!,0.0)
+        assertEquals(4,Importer.run(t,p,all+calculated).duplicates)
+    }
+
     @Test fun averages() {
         val t = TableReader.read(watch.toByteArray()); val e = Importer.run(t, Importer.suggest(t)).entries
         val a = Pressure.averages(e, BpRules()).associateBy { it.type }

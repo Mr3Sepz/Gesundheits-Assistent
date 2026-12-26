@@ -82,8 +82,8 @@ object Store {
 
     fun save(vararg e: Entry, delete: Set<Long> = emptySet()) = launch { write(e.toList(), delete); Reminders.schedule(app) }
     fun delete(ids: Set<Long>) = launch { write(emptyList(), ids); Reminders.schedule(app) }
-    suspend fun importWear(nights:List<Entry>) = withContext(io) {
-        val changes=WearO2.changes(nights,flow.value.entries)
+    suspend fun importWear(nights:List<Entry>,replace:Boolean=false) = withContext(io) {
+        val changes=WearO2.changes(nights,flow.value.entries,replace)
         if(changes.isNotEmpty()) write(changes,emptySet(),false)
         changes.size
     }

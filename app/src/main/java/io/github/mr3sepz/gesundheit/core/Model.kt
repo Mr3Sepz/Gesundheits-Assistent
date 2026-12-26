@@ -36,7 +36,7 @@ object T {
     const val UACR = "UACR"
     const val SMOK = "SMOK"; const val PHYSACT = "PHYSACT"
     const val STOOL = "FECES"; const val URINE = "URINATE"; const val NOTE = "TEXTNOTE"; const val MED = "MEDICINE"; const val VACCINE = "VACCINE"
-    const val VIT_D = "VIT_D"; const val VIT_B12 = "VIT_B12"
+    const val VIT_D = "VIT_D"; const val VIT_B12 = "VIT_B12"; const val HOLO_TC = "HOLO_TC"
     val PRESSURES = listOf(PRESS, PRESS_DAY, PRESS_NIGHT, PRESS_24H)
 }
 

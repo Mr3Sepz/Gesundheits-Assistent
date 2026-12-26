@@ -19,7 +19,7 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
-enum class PlotStyle { LINE, DAY_BAR, EVENT }
+enum class PlotStyle { LINE, DAY_BAR, EVENT, POINTS }
 
 data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE)
 data class Band(val at: LocalDateTime, val low: Double?, val high: Double?, val label: String)
@@ -79,7 +79,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
     Column(modifier) {
-        Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+        Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
         val currentLeft by rememberUpdatedState(left)
         val currentAuto by rememberUpdatedState(automatic)
@@ -92,7 +92,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     val x=currentLeft+(t.second.sec()-view.from)/view.span*w
                     val y=h-(t.third-a0)/(a1-a0)*h
                     val dx=if(t.first.style==PlotStyle.DAY_BAR) o.x.toDouble().coerceIn(x,x+86400.0/view.span*w)-o.x else x-o.x
-                    val dy=if(t.first.style!=PlotStyle.LINE) o.y.toDouble().coerceIn(min(y,h.toDouble()),max(y,h.toDouble()))-o.y else y-o.y
+                    val dy=if(t.first.style==PlotStyle.DAY_BAR || t.first.style==PlotStyle.EVENT) o.y.toDouble().coerceIn(min(y,h.toDouble()),max(y,h.toDouble()))-o.y else y-o.y
                     t to hypot(dx,dy)
                 }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first
                 selectedDay = pick?.second?.let { if(track?.eventTimes!=null) it.plusHours(12).toLocalDate() else track?.dayAt(it) ?: it.toLocalDate() }
@@ -146,6 +146,12 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             val x=px(at); val y=py(value)
                             if(value==0.0) drawCircle(s.color,3.dp.toPx(),Offset(x,y-2))
                             else drawLine(s.color,Offset(x,py(0.0)),Offset(x,y),2.dp.toPx())
+                        }
+                        return@forEach
+                    }
+                    if(s.style==PlotStyle.POINTS) {
+                        s.points.filter { it.first.sec() in x0..x1 }.forEach { (at,value) ->
+                            drawCircle(s.color, 4.dp.toPx(), Offset(px(at),py(value)))
                         }
                         return@forEach
                     }

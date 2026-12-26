@@ -33,6 +33,28 @@ class ChartGestureTest {
         chart.performTouchInput { doubleClick() }; chart.performTouchInput { click(center) }
         chart.assertExists()
     }
+    @Test fun estimatedB12PointCanBeSelectedWithTrendEnabled() {
+        val t = LocalDateTime.of(2040, 5, 1, 0, 0)
+        val measured = Series("Gesamt-B12 (gemessen)", Color.Blue,
+            listOf(t to 100.0, t.plusDays(2) to 300.0))
+        val estimated = Series("Holo-TC × 4 (geschätzt)", Color.Red,
+            listOf(t.plusDays(1) to 200.0), style=PlotStyle.POINTS)
+        rule.setContent { AppTheme(Config()) {
+            LineChart(listOf(measured, estimated), emptyList(), "pmol/l", true)
+        } }
+        val chart=rule.onNodeWithContentDescription("Diagramm.", substring=true)
+        chart.assertExists()
+        rule.onNodeWithText("pmol/l – Punkt antippen für Anzeigewert").assertExists()
+        chart.performTouchInput { click(Offset(width * .54f, height * .45f)) }
+        // detectTapGestures wartet wegen Doppeltipp-Reset zunächst auf einen möglichen zweiten Tipp.
+        val detail = "Holo-TC × 4 (geschätzt): 200 pmol/l"
+        rule.waitUntil(timeoutMillis=5000) { rule.onAllNodesWithText(detail, substring=true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText(detail, substring=true).assertExists()
+        chart.performTouchInput { doubleClick() }
+        rule.waitUntil(timeoutMillis=5000) { rule.onAllNodesWithText("pmol/l – Punkt antippen für Anzeigewert").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("pmol/l – Punkt antippen für Anzeigewert").assertExists()
+    }
+
     @Test fun halfHourly() = play(400, 30, false)
     @Test fun oneYearWithTrend() = play(60, 8761, true)
     // Bei diesen Zeiträumen liegt die Obergrenze durch Rundung unter der Untergrenze; Version 1.0.0 stürzte hier ab.

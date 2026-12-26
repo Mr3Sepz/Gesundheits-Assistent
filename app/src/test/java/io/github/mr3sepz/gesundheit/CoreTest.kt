@@ -130,6 +130,22 @@ class CoreTest {
         assertEquals("↑",Labs.auto(T.VIT_B12,Person(),now.toLocalDate()).flag(1055.0))
     }
 
+    @Test fun holoReferenceBoundariesAndLegacyFallback() {
+        val old = Entry(type=T.HOLO_TC,at=now,v1=45.0,attrs=mapOf("ref" to LabRange("–").encode()))
+        val restored = Labs.withHoloReference(old,emptyMap(),Person())
+        assertEquals(old.v1,restored.v1)
+        assertTrue(Labs.label(restored,0).contains("Grenzbereich"))
+        for ((value,flag) in listOf(0.0 to "↓",34.9 to "↓",35.0 to "?",50.0 to "?",50.1 to "✓",151.0 to "✓",151.1 to "↑")) {
+            val fresh = Labs.snapshot(old.copy(attrs=emptyMap(),v1=value),emptyMap(),Person())
+            assertEquals(flag,Labs.b12Flag(fresh))
+            assertEquals(flag,Labs.b12Flag(restored.copy(v1=value)))
+        }
+        val custom = Labs.withHoloReference(old,mapOf(T.HOLO_TC to LabRange("Indiv",25.0,80.0).encode()),Person())
+        assertEquals("✓",Labs.b12Flag(custom))
+        assertEquals(custom,Labs.withHoloReference(custom,emptyMap(),Person()))
+        assertEquals(old,Labs.withHoloReference(old,emptyMap(),Person(birth=now.minusYears(10).toLocalDate())))
+    }
+
     @Test fun medication() {
         val p = MedPlan(1, "A", 5.0, track=true, alert=true, start = LocalDateTime.of(2030, 1, 9, 12, 0), times = listOf(LocalTime.of(8, 0) to 1.0, LocalTime.of(20, 0) to 0.5))
         val m = Med.missing(listOf(p), emptyList(), now, 2); assertEquals(listOf("2030-01-09T20:00", "2030-01-10T08:00", "2030-01-10T20:00", "2030-01-11T08:00", "2030-01-11T20:00"), m.map { it.at.toString() })

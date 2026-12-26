@@ -94,8 +94,10 @@ fun B12Info() {
         Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
             Text("Tagebuch und Tabelle",fontWeight=FontWeight.Bold)
             Text("↓ Rot · unter der Untergrenze",color=x.bad)
+            Text("? Gelb · Grenzbereich bei HoloTC",color=x.warn)
             Text("✓ Grün · im Referenzbereich",color=x.good)
             Text("↑ Lila · über der Obergrenze",color=x.series[4])
+            Text("HoloTC · persönliche Vorgabe in pmol/l\nRot unter 35 · Gelb 35 bis 50 · Grün über 50 bis einschließlich 151 · Lila über 151")
             Text("Die Farbe bezieht sich auf den jeweiligen Originalwert. Eine Überschreitung allein sagt nichts über die Ursache aus. Individuelle Laborgrenzen haben Vorrang.")
             Text("Diagramm",fontWeight=FontWeight.Bold)
             Text("Rot steht für gemessenes Gesamt-B12, Blau für die grobe Schätzung aus HoloTC × 4. Das grüne Band zeigt den Referenzbereich für Gesamt-B12. Die Schätzung wird nicht medizinisch bewertet.")

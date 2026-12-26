@@ -48,7 +48,7 @@ object Store {
             d.rawQuery("SELECT id,json FROM plan", null).use { c -> while (c.moveToNext()) p += MedPlan.fromJson(Json.obj(c.getString(1))).copy(id = c.getLong(0)) }
             val cfg = d.rawQuery("SELECT v FROM kv WHERE k='config'", null).use { c -> if (c.moveToFirst()) Config.fromJson(Json.obj(c.getString(0))) else Config() }
             Catalog.custom = cfg.customs
-            flow.value = AppState(e.sortedWith(order), p, cfg, true)
+            flow.value = AppState(e.map { Labs.withHoloReference(it,cfg.labDefaults,cfg.person) }.sortedWith(order), p, cfg, true)
             fillSchedule()
         } catch (x: Exception) { flow.value = AppState(loaded = true, error = "Die Daten konnten nicht gelesen werden: ${x.message}") }
     }

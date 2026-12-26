@@ -130,8 +130,11 @@ object Med {
 
 /** Eine Auswahl umfasst nur gleichnamige Pläne mit derselben Einheit. */
 data class DoseTrack(val name: String, val unit: String, val from: LocalDate, val to: LocalDate,
-                     val values: Map<LocalDate, Double>, val alcohol: Boolean = false) {
-    fun plotValue(day: LocalDate) = values[day] ?: if (alcohol) 0.0 else null
+                     val values: Map<LocalDate, Double>, val alcohol: Boolean = false,
+                     val wear: Boolean = false, val eventTimes: List<LocalDateTime>? = null) {
+    fun plotValue(day: LocalDate) = values[day]
+    fun start(day: LocalDate): LocalDateTime = if(alcohol) AlcoholDay.start(day) else day.atStartOfDay()
+    fun dayAt(time: LocalDateTime): LocalDate = if(alcohol) AlcoholDay.dayAt(time) else time.toLocalDate()
 }
 
 object PlanView {

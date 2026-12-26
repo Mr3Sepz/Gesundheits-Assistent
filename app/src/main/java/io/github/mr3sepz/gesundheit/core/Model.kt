@@ -78,3 +78,9 @@ fun parseNumber(s: String?): Double? {
 
 fun fmt(v: Double, dec: Int = 0): String = String.format(Locale.GERMANY, "%.${dec}f", v)
 fun fmtShort(v: Double): String = if (abs(v - Math.rint(v)) < 1e-9) fmt(v) else fmt(v, 2).trimEnd('0').trimEnd(',')
+
+/** Alkohol-Tagesmenge: Der gewählte Tag beginnt um 12 Uhr (lokale Zeit). */
+object AlcoholDay {
+    fun start(day: java.time.LocalDate): LocalDateTime = day.atTime(12,0)
+    fun dayAt(time: LocalDateTime): java.time.LocalDate = time.minusHours(12).toLocalDate()
+}

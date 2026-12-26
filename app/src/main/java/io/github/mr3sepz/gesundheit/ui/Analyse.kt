@@ -25,7 +25,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val alcoholKey = "" to "ALCOHOL"
-private object Sel { var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false) }
+private val wearNightKey = "" to "WEAR_NIGHT"
+private val wearEventKey = "" to "WEAR_EVENT"
+private object Sel { var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false); var wearIndividual by mutableStateOf(false) }
 
 @Composable
 fun AnalyseTab(s: AppState, now: LocalDateTime) {
@@ -40,17 +42,40 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val choices = remember(s.plans) {
         s.plans.map { it.name.trim() to it.unit }.distinctBy { it.first.lowercase() to it.second }.sortedBy { it.first.lowercase() }
     }
-    val selection = Sel.drug?.takeIf { it in choices || it==alcoholKey }
-    val track = remember(selection,s.plans,from,to,data,s.entries) {
+    val secondaryOptions = listOf<Pair<Pair<String,String>?,String>>(null to "Keine") +
+        (if(T.ALCOHOL in chosen) emptyList() else listOf(alcoholKey to "Alkohol (g/Tag)")) +
+        (if(Sel.cat==Cat.WEAR) emptyList() else listOf(wearNightKey to "O₂-Ereignisse/Nacht",wearEventKey to "O₂-Einzelereignisse")) +
+        choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") }
+    val selection = Sel.drug?.takeIf { key -> secondaryOptions.any { it.first==key } }
+    val track = remember(selection,s.plans,from,to,data,s.entries,chosen) {
         selection?.let { (name,unit) ->
+            val wear = selection==wearNightKey || selection==wearEventKey
+            val secondaryDates = when {
+                selection==alcoholKey -> s.entries.filter { it.type==T.ALCOHOL }.map { it.at.toLocalDate() }
+                wear -> s.entries.filter { it.type==T.WEAR }.map { it.at.toLocalDate() }
+                else -> s.plans.filter { it.name.trim().equals(name,true) }.map { it.start.toLocalDate() }
+            }
             val start = if (from != LocalDate.MIN) from else
-                minOf(data.minOfOrNull { it.at.toLocalDate() } ?: to,
-                    if(selection==alcoholKey) s.entries.filter { it.type==T.ALCOHOL }.minOfOrNull { it.at.toLocalDate() } ?: to else s.plans.filter { it.name.trim().equals(name,true) }.minOfOrNull { it.start.toLocalDate() } ?: to)
+                minOf(data.minOfOrNull { it.at.toLocalDate() } ?: to,secondaryDates.minOrNull() ?: to)
             if (start>to || data.isEmpty()) null else if(selection==alcoholKey) {
-                val values=s.entries.filter { it.type==T.ALCOHOL && it.at.toLocalDate() in start..to && it.v1!=null }
+                // Auch der am Vortag beginnende Alkoholbalken kann in die gewählte Messnacht reichen.
+                val first=start.minusDays(1)
+                val values=s.entries.filter { it.type==T.ALCOHOL && it.at.toLocalDate() in first..to && it.v1!=null }
                     .sortedBy { it.at }.associate { it.at.toLocalDate() to it.v1!! }
-                DoseTrack("Alkohol","g",start,to,values,true)
-            } else PlanView.track(s.plans,name,unit,start,to)
+                DoseTrack("Alkohol","g",first,to,values,true)
+            } else if(wear) {
+                val last=if(T.ALCOHOL in chosen) to.plusDays(1) else to
+                val nightEnd=if(selection==wearEventKey) to.plusDays(1) else last
+                val nights=s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..nightEnd }
+                val values=nights.mapNotNull { e -> e.v1?.let { e.at.toLocalDate() to it } }.toMap()
+                // Für eine Einzelmessung nach Mittag liegt das Ereignis in der Nacht des folgenden Morgens.
+                val events=if(selection==wearEventKey) {
+                    val end=if(T.ALCOHOL in chosen) AlcoholDay.start(to.plusDays(1)) else to.plusDays(1).atStartOfDay()
+                    WearO2.eventTimes(s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..to.plusDays(1) })
+                        .filter { it>=start.atStartOfDay() && it<end }
+                } else null
+                DoseTrack("O₂","Ereignisse",start,last,values,wear=true,eventTimes=events)
+            } else PlanView.track(s.plans,name,unit,if(T.WEAR in chosen) start.minusDays(1) else start,to)
         }
     }
     val view: @Composable () -> Unit = {
@@ -77,16 +102,15 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 listOf(if (l.all { it.type in T.PRESSURES && it.type != T.PRESS }) at.format(dDate) else at.format(dShort)) + shown.map { m -> l.filter { it.type == m.id }.joinToString("\n") { Exporter.valueText(it, s.config.unit(m.id), false) + (if(m.id==T.LDL && ldlGoal!=null) ldlGoal.label(m.unit(s.config.unit(m.id)))+" "+ldlGoal.flag(it.v1 ?: 0.0) else Labs.label(it,s.config.unit(m.id))).let { label -> if(label.isEmpty()) "" else "\n$label" } } } + if (pulse) listOf(shown.filter { it.kind == Kind.PRESSURE }.joinToString(" / ") { m -> l.firstOrNull { it.type == m.id }?.v3?.let { fmt(it) } ?: "–" }) else emptyList() },
                 { i -> nav.edit(rows[i].second.first()) }, modifier = Modifier.weight(1f).fillMaxWidth()) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        view(); head(); if(Sel.cat!=Cat.WEAR) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
-        if (Sel.cat!=Cat.WEAR && shown.any { it.kind != Kind.RESULT }) {
-            Choice("Zweite Y-Achse",listOf<Pair<Pair<String,String>?,String>>(null to "Keine",alcoholKey to "Alkohol (g/Tag)") +
-                choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") },
-                selection,{ Sel.drug=it })
+        view(); head(); if(Sel.cat!=Cat.WEAR && T.ALCOHOL !in chosen) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        if(Sel.cat==Cat.WEAR) Choice("Darstellung",listOf(false to "Ereignisse/Nacht",true to "Einzelereignisse"),Sel.wearIndividual,{ Sel.wearIndividual=it })
+        if (shown.any { it.kind != Kind.RESULT }) {
+            Choice("Zweite Y-Achse",secondaryOptions,selection,{ Sel.drug=it })
         }
         val x = LocalExtra.current
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
-            else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0])
+            else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0],Sel.wearIndividual,track)
             else if (Sel.cat == Cat.PRESSURE) {
                 val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) (if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck ")) + " " else ""
                     listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
@@ -116,13 +140,13 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                         val daily=points.sortedBy { it.first }.associate { it.first.toLocalDate() to it.second }
                         val start=if(from==LocalDate.MIN) daily.keys.min() else from
                         val days=generateSequence(start) { if(it<to) it.plusDays(1) else null }.toList()
-                        Series(m.short,x.series[i%8],days.map { it.atStartOfDay() to (daily[it] ?: 0.0) },
-                            absent=days.filterNot { it in daily }.toSet())
+                        Series(m.short,x.series[i%8],days.map { AlcoholDay.start(it) to (daily[it] ?: 0.0) },
+                            absent=days.filterNot { it in daily }.toSet(),style=PlotStyle.DAY_BAR)
                     } else Series(m.short,x.series[i%8],points,signed=m.min<0)
                 }
                 val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
                 Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,track)
-                if(metric.id==T.ALCOHOL) Small("– = keine Angabe (als 0 gezeichnet) · 0 g = alkoholfrei")
+                if(metric.id==T.ALCOHOL) Small("12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei")
                 if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
             }
         }
@@ -162,10 +186,10 @@ fun ComparePage(s: AppState) {
 }
 
 @Composable
-internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Color) {
+internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Color,individual:Boolean=false,track:DoseTrack?=null) {
     var info by remember { mutableStateOf(false) }
     Row(verticalAlignment=Alignment.CenterVertically) {
-        Text("Alarmnahe O₂-Ereignisse/Nacht",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+        Text(if(individual) "Alarmnahe O₂-Einzelereignisse" else "Alarmnahe O₂-Ereignisse/Nacht",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
         IconButton({ info=!info }) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
     }
     if(info) Panel("Experimentelles Monitoring") {
@@ -176,14 +200,21 @@ internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Co
         Small("Messlücken unterbrechen die Auswertung. Die Nacht zählt zum Morgen, mit Tageswechsel um 12 Uhr. Keine Schlafapnoe-Diagnostik.")
     }
     // Eine Linie verbindet nur direkt aufeinanderfolgende Messnächte.
-    val segments=remember(entries,color) {
+    val segments=remember(entries,color,individual) {
+        if(individual) {
+            val marks=WearO2.eventTimes(entries).map { it to 1.0 }
+            val empty=entries.filter { it.v1==0.0 }.map { it.at to 0.0 }
+            listOf(Series("O₂-Einzelereignis",color,marks,style=PlotStyle.EVENT),
+                Series("Messnacht ohne Ereignis",color,empty,style=PlotStyle.EVENT))
+        } else {
         val parts=mutableListOf<MutableList<Pair<LocalDateTime,Double>>>()
         for(e in entries.sortedBy { it.at }) {
             if(parts.lastOrNull()?.lastOrNull()?.first?.plusDays(1)!=e.at) parts.add(mutableListOf())
             parts.last().add(e.at to e.v1!!)
         }
         parts.map { Series("WearO2",color,it) }
+        }
     }
-    LineChart(segments,emptyList(),"Ereignisse",false)
-    Small("0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht")
+    LineChart(segments,emptyList(),"Ereignisse",false,track=track)
+    Small(if(individual) "Markierung = Ereignisbeginn (lokale Uhrzeit) · Punkt bei 0 = Messnacht ohne Ereignis" else "0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht")
 }

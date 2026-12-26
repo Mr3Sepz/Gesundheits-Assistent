@@ -83,11 +83,13 @@ fun ImportPage(s: AppState) {
     var bytes by remember { mutableStateOf<ByteArray?>(null) }; var file by remember { mutableStateOf("") }; var table by remember { mutableStateOf<Table?>(null) }; var p by remember { mutableStateOf(ImportProfile("", "")) }; var known by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var done by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf(false) }; var remember_ by remember { mutableStateOf(true) }
     fun load(b: ByteArray, d: Char? = null) { try { val t = TableReader.read(b, d); val hit = s.config.profiles.firstOrNull { Importer.matches(it, t) }; table = t; known = hit != null; p = (hit ?: Importer.suggest(t, file.substringBeforeLast('.').take(40).ifEmpty { "Neues Profil" })).copy(delimiter = d?.toString() ?: hit?.delimiter ?: ""); edit = p.maps.isEmpty(); err = null } catch (x: Exception) { table = null; err = x.message ?: "Die Datei lässt sich nicht lesen." } }
     var nights by remember { mutableStateOf<List<Entry>?>(null) }
+    var replaceWear by remember { mutableStateOf(false) }
     fun pick(u: Uri) {
         busy=true
         bytes=null
         table=null
         nights=null
+        replaceWear=false
         err=null
         scope.launch {
             try {
@@ -106,22 +108,36 @@ fun ImportPage(s: AppState) {
     LaunchedEffect(Shared.uri) { Shared.uri?.let { Shared.uri = null; done = null; pick(it) } }
     val profileFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch { try { val n = withContext(Dispatchers.IO) { ImportProfile.fromJson(Json.obj(String(Backup.read(ctx, u)))) }; Store.config { c -> c.copy(profiles = c.profiles.filter { it.name != n.name } + n) }; done = "Profil „${n.name}“ hinzugefügt." } catch (x: Exception) { err = "Das ist kein Importprofil." } } }
     val t = table; val res = remember(t, p, s.entries) { if (t == null || p.maps.isEmpty()) null else runCatching { Importer.run(t, p, s.entries) } }; val r = res?.getOrNull()
-    val calc = remember(r, s.config.rules) { r?.let { x -> Pressure.averages(x.entries, s.config.rules) } ?: emptyList() }
+    val calc = remember(r, s.entries, s.config.rules) { r?.let { x ->
+        Pressure.averages(s.entries + x.entries, s.config.rules, x.entries.filter { it.type in T.PRESSURES }.map { if(it.type==T.PRESS) s.config.rules.bucket(it.at) else Pressure.avgDay(it) }.toSet())
+    } ?: emptyList() }
     Page("Tabelle importieren", nav::back, bottom = if (r != null) { { Btn(if (r.entries.isEmpty()) "Nichts zu importieren" else "${r.entries.size} Werte importieren", { busy = true; scope.launch { try { if (remember_) Store.configNow { c -> c.copy(profiles = c.profiles.filter { it.name != p.name } + p) }; Store.importAll(r.entries)
         val n = calc.groupingBy { it.type }.eachCount(); done = "${r.entries.size} Werte importiert." + (if (calc.isNotEmpty()) " Berechnet: ${n[T.PRESS_DAY] ?: 0} Tages-, ${n[T.PRESS_NIGHT] ?: 0} Nacht- und ${n[T.PRESS_24H] ?: 0} 24-Stunden-Durchschnitte." else "") + if (r.duplicates > 0) " ${r.duplicates} waren schon vorhanden." else ""; table = null } catch (x: Exception) { err = "Import fehlgeschlagen: ${x.message}" }; busy = false } }, primary = true, enabled = r.entries.isNotEmpty() && !busy) } } else null) {
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Btn(if (t == null) "Datei wählen" else "Andere Datei wählen", { done = null; open.launch(arrayOf("*/*")) }, primary = t == null && nights==null, enabled = !busy, icon = Icons.Default.FileOpen); err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
         nights?.let { items ->
-            val changes=WearO2.changes(items,s.entries)
+            val existing=s.entries.filter { it.type==T.WEAR }.associateBy { it.at }
+            val overlaps=items.any { it.at in existing }
+            val changes=WearO2.changes(items,s.entries,replaceWear)
+            val preview=changes.associateBy { it.at }
             Panel("WearO2 · Vorschau") {
-                items.forEach { Small(it.at.format(dDate)+" · "+fmt(it.v1!!)+" alarmnahe O₂-Ereignisse") }
+                if(overlaps) {
+                    Choice("Bereits erfasste Nächte",listOf(false to "Ergänzen",true to "Neu berechnen und ersetzen"),replaceWear,{ replaceWear=it })
+                    if(replaceWear) Small("Die bisherigen Ereignisse der betroffenen Nächte werden vollständig ersetzt. Nur vollständige Nachtdateien verwenden.")
+                }
+                items.forEach { item ->
+                    val old=existing[item.at]
+                    val result=preview[item.at] ?: old ?: item
+                    Small(item.at.format(dDate)+" · "+(old?.let { fmt(it.v1 ?: 0.0)+" → " } ?: "")+
+                        fmt(result.v1 ?: 0.0)+" alarmnahe O₂-Ereignisse")
+                }
                 Small("Gespeichert werden nur die Anzahl pro Nacht und Ereignisdetails. Die Rohmessungen bleiben in deiner Datei.")
                 if(changes.isEmpty()) Text("Bereits importiert")
-                else Btn("Ins Tagebuch übernehmen",{
+                else Btn(if(replaceWear) "Nächte neu berechnen und ersetzen" else "Ins Tagebuch übernehmen",{
                     busy=true
                     scope.launch {
                         try {
-                            val count=Store.importWear(items)
+                            val count=Store.importWear(items,replaceWear)
                             done=if(count==0) "Bereits importiert" else "WearO2 · $count Nacht/Nächte gespeichert"
                             nights=null
                         } catch(x:Exception) { err="WearO2-Import fehlgeschlagen." }

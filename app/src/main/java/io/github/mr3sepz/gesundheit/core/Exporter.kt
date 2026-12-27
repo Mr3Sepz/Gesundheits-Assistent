@@ -10,6 +10,7 @@ object Exporter {
         return if (t.any { it in ";\"\n\r" }) "\"" + t.replace("\"", "\"\"") + "\"" else t }
 
     fun attrText(e: Entry): String {
+        if(e.type==T.SLEEP) return Sleep.detail(e)
         val a = e.attrs; val o = ArrayList<String>()
         a["arm"]?.let { k -> Catalog.arms.firstOrNull { it.first == k }?.let { o += "Arm: ${it.second}" } }
         a["cond"]?.let { k -> if (k != "RECOMMENDED" && k != "AUTO") Catalog.conditions.firstOrNull { it.first == k }?.let { o += it.second } }

@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private val sleepKey = "" to "SLEEP"
 private val alcoholKey = "" to "ALCOHOL"
 private val wearNightKey = "" to "WEAR_NIGHT"
 private val wearEventKey = "" to "WEAR_EVENT"
@@ -39,13 +40,17 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val selected = Sel.types[Sel.cat]?.filter { t -> options.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else options.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
     val chosen = B12Overview.expanded(selected)
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
-    val data = remember(s.entries, chosen, from, to) { s.entries.filter { it.type in chosen && it.at.toLocalDate() in from..to } }
+    val data = remember(s.entries, chosen, from, to, Sel.table) { s.entries.filter {
+        val date=if (!Sel.table && it.type==T.ALCOHOL) it.at.toLocalDate().plusDays(1) else it.at.toLocalDate()
+        it.type in chosen && date in from..to
+    } }
     val shown = metrics.filter { it.id in chosen }
     val combinedB12 = T.VIT_B12 in chosen && T.HOLO_TC in chosen
     val choices = remember(s.plans) {
         s.plans.map { it.name.trim() to it.unit }.distinctBy { it.first.lowercase() to it.second }.sortedBy { it.first.lowercase() }
     }
     val secondaryOptions = listOf<Pair<Pair<String,String>?,String>>(null to "Keine") +
+        (if(T.SLEEP in chosen) emptyList() else listOf(sleepKey to "Schlafdauer (h)")) +
         (if(T.ALCOHOL in chosen) emptyList() else listOf(alcoholKey to "Alkohol (g/Tag)")) +
         (if(Sel.cat==Cat.WEAR) emptyList() else listOf(wearNightKey to "O₂-Ereignisse/Nacht",wearEventKey to "O₂-Einzelereignisse")) +
         choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") }
@@ -54,28 +59,32 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         selection?.let { (name,unit) ->
             val wear = selection==wearNightKey || selection==wearEventKey
             val secondaryDates = when {
+                selection==sleepKey -> s.entries.filter { it.type==T.SLEEP }.map { it.at.toLocalDate() }
                 selection==alcoholKey -> s.entries.filter { it.type==T.ALCOHOL }.map { it.at.toLocalDate() }
                 wear -> s.entries.filter { it.type==T.WEAR }.map { it.at.toLocalDate() }
                 else -> s.plans.filter { it.name.trim().equals(name,true) }.map { it.start.toLocalDate() }
             }
             val start = if (from != LocalDate.MIN) from else
                 minOf(data.minOfOrNull { it.at.toLocalDate() } ?: to,secondaryDates.minOrNull() ?: to)
-            if (start>to || data.isEmpty()) null else if(selection==alcoholKey) {
+            if (start>to || data.isEmpty()) null else if(selection==sleepKey) {
+                val nights=Sleep.index(s.entries).filterKeys { it in start..to }
+                DoseTrack("Schlafdauer","h",start,to,nights.mapValues { it.value.v1!! },sleep=nights)
+            } else if(selection==alcoholKey) {
                 // Auch der am Vortag beginnende Alkoholbalken kann in die gewählte Messnacht reichen.
-                val first=start.minusDays(1)
+                val first=if(from==LocalDate.MIN) start else start.minusDays(1)
                 val values=s.entries.filter { it.type==T.ALCOHOL && it.at.toLocalDate() in first..to && it.v1!=null }
                     .sortedBy { it.at }.associate { it.at.toLocalDate() to it.v1!! }
                 DoseTrack("Alkohol","g",first,to,values,true)
             } else if(wear) {
-                val last=if(T.ALCOHOL in chosen) to.plusDays(1) else to
+                val last=to
                 val nightEnd=if(selection==wearEventKey) to.plusDays(1) else last
                 val nights=s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..nightEnd }
                 val values=nights.mapNotNull { e -> e.v1?.let { e.at.toLocalDate() to it } }.toMap()
                 // Für eine Einzelmessung nach Mittag liegt das Ereignis in der Nacht des folgenden Morgens.
                 val events=if(selection==wearEventKey) {
-                    val end=if(T.ALCOHOL in chosen) AlcoholDay.start(to.plusDays(1)) else to.plusDays(1).atStartOfDay()
+                    val end=if(T.ALCOHOL in chosen || T.SLEEP in chosen) AlcoholDay.start(to) else to.plusDays(1).atStartOfDay()
                     WearO2.eventTimes(s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..to.plusDays(1) })
-                        .filter { it>=start.atStartOfDay() && it<end }
+                        .filter { it>=(if(T.SLEEP in chosen || T.ALCOHOL in chosen) start.minusDays(1).atTime(12,0) else start.atStartOfDay()) && it<end }
                 } else null
                 DoseTrack("O₂","Ereignisse",start,last,values,wear=true,eventTimes=events)
             } else PlanView.track(s.plans,name,unit,if(T.WEAR in chosen) start.minusDays(1) else start,to)
@@ -109,7 +118,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                     if (id==T.VIT_B12 || id==T.HOLO_TC) rows[row].second.singleOrNull { it.type==id } else null
                 }) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        view(); head(); if(Sel.cat!=Cat.WEAR && T.ALCOHOL !in chosen) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        view(); head(); if(Sel.cat!=Cat.WEAR && chosen.any { it!=T.ALCOHOL && it!=T.SLEEP }) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
         if(Sel.cat==Cat.WEAR) Choice("Darstellung",listOf(false to "Ereignisse/Nacht",true to "Einzelereignisse"),Sel.wearIndividual,{ Sel.wearIndividual=it })
         if (shown.any { it.kind != Kind.RESULT }) {
             Choice("Zweite Y-Achse",secondaryOptions,selection,{ Sel.drug=it })
@@ -146,7 +155,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                         Small("Holo-TC × 4: grobe Hochrechnung unter der Annahme eines Anteils von 25 %. Der tatsächliche Anteil schwankt. Die Linie verbindet Messungen und Schätzungen. Das grüne Band gilt nur für gemessenes Gesamt-B12.")
                     }
                 }
-                shown.filterNot { combinedB12 && it.id in setOf(T.VIT_B12, T.HOLO_TC) }.groupBy { if (it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
+                shown.filterNot { combinedB12 && it.id in setOf(T.VIT_B12, T.HOLO_TC) }.groupBy { if (it.id==T.SLEEP || it.cat == Cat.LIVER || Labs.numeric(it)) it.id else it.unit(s.config.unit(it.id)).label }.forEach { (_, ms) ->
                     val metric = ms.first()
                     val unit = metric.unit(s.config.unit(metric.id))
                     val u = unit.label
@@ -164,10 +173,14 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                     val series = ms.mapIndexed { i, m ->
                         val un = m.unit(s.config.unit(m.id))
                         val points=data.filter { it.type==m.id }.mapNotNull { e -> e.v1?.let { e.at to un.fromBase(it) } }
-                        if(m.id==T.ALCOHOL && points.isNotEmpty()) {
+                        if(m.id==T.SLEEP) {
+                            val nights=Sleep.index(samples)
+                            Series(m.short,x.series[1],nights.map { (day,e) -> day.minusDays(1).atTime(12,0) to e.v1!! },
+                                style=PlotStyle.DAY_BAR,sleep=nights)
+                        } else if(m.id==T.ALCOHOL && points.isNotEmpty()) {
                             val daily=points.sortedBy { it.first }.associate { it.first.toLocalDate() to it.second }
-                            val start=if(from==LocalDate.MIN) daily.keys.min() else from
-                            val days=generateSequence(start) { if(it<to) it.plusDays(1) else null }.toList()
+                            val start=if(from==LocalDate.MIN) daily.keys.min() else from.minusDays(1)
+                            val days=generateSequence(start) { if(it<to.minusDays(1)) it.plusDays(1) else null }.toList()
                             Series(m.short,x.series[i%8],days.map { AlcoholDay.start(it) to (daily[it] ?: 0.0) },
                                 absent=days.filterNot { it in daily }.toSet(),style=PlotStyle.DAY_BAR)
                         } else Series(m.short,x.series[i%8],points,signed=m.min<0)
@@ -180,6 +193,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             }
         }
         shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
+            if(m.id==T.SLEEP && l.any { it.source==Sleep.DEFAULT }) Small(Sleep.WARNING)
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
             else { val v = l.mapNotNull { it.v1 }; Text("Durchschnitt ${u.format(v.average())} ${u.label} aus ${v.size} Werten"); Small("Kleinster ${u.format(v.min())}, größter ${u.format(v.max())}") } } }
         Spacer(Modifier.height(24.dp))

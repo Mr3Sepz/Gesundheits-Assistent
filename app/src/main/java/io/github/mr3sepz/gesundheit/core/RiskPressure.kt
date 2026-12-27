@@ -28,7 +28,8 @@ internal fun estimatePressure(
     }
     val raw=series(T.PRESS)
     val office=raw.filter { it.attrs["cond"]=="DOCTOR" }
-    val day=raw.filter { !rules.isNight(it.at.toLocalTime()) &&
+    val sleep=Sleep.Calendar(entries[T.SLEEP].orEmpty(),rules)
+    val day=raw.filter { !sleep.classify(it.at).second &&
         it.attrs["cond"].orEmpty() in setOf("","AUTO","RECOMMENDED") }
     val dayLabel="Tagesmessungen"
     val sources=if(pinned!=null) listOf("Praxis (ausgewählt)" to listOf(pinned)) else listOf(

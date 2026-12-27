@@ -21,7 +21,7 @@ import kotlin.math.*
 
 enum class PlotStyle { LINE, DAY_BAR, EVENT, POINTS }
 
-data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE)
+data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE, val sleep:Map<LocalDate,Entry>?=null)
 data class Band(val at: LocalDateTime, val low: Double?, val high: Double?, val label: String)
 data class Ref(val value: Double, val label: String, val color: Color)
 
@@ -30,7 +30,7 @@ private fun Double.time(): LocalDateTime = LocalDateTime.ofEpochSecond(toLong(),
 private val eventStamp=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
 private fun Series.stamp(time:LocalDateTime) = when(style) {
     PlotStyle.EVENT -> time.format(eventStamp)
-    PlotStyle.DAY_BAR -> time.format(Exporter.dt)+" bis "+time.plusDays(1).format(Exporter.dt)
+    PlotStyle.DAY_BAR -> sleep?.get(time.plusHours(12).toLocalDate())?.let { Sleep.detail(it) } ?: (time.format(Exporter.dt)+" bis "+time.plusDays(1).format(Exporter.dt))
     else -> time.format(Exporter.dt)
 }
 
@@ -79,6 +79,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
     Column(modifier) {
+        if(data.any { it.sleep!=null }) SleepLegend()
         Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
         val currentLeft by rememberUpdatedState(left)
@@ -150,7 +151,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             val top=py(value)
                             val base=py(0.0)
                             if(value==0.0) drawLine(s.color,Offset(leftBar,base-1),Offset(rightBar,base-1),2.dp.toPx())
-                            else drawRect(s.color.copy(alpha=.78f),Offset(leftBar,top),Size((rightBar-leftBar-1).coerceAtLeast(1f),(base-top).coerceAtLeast(0f)))
+                            else drawRect(s.sleep?.get(at.plusHours(12).toLocalDate())?.let { sleepColor(it.source) } ?: s.color.copy(alpha=.78f),Offset(leftBar,top),Size((rightBar-leftBar-1).coerceAtLeast(1f),(base-top).coerceAtLeast(0f)))
                         }
                         return@forEach
                     }
@@ -189,15 +190,17 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             val scale = lower ?: base
             val tick = niceStep(scale.span,3)
             val trackLabel=when {
+                track.sleep!=null -> "Schlafdauer (h)"
                 track.alcohol -> "Alkohol (g/Tag)"
                 individual -> "O₂-Einzelereignisse"
                 track.wear -> "O₂-Ereignisse/Nacht"
                 else -> "Tagesdosis laut Plan · ${track.name} (${track.unit})"
             }
             Text(trackLabel,color=green,style=MaterialTheme.typography.titleSmall)
+            if(track.sleep!=null) SleepLegend()
             selectedEvent?.let { Small("O₂-Ereignis · "+it.format(eventStamp)) }
             selectedDay?.let { d ->
-                val dose = track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else if(track.wear) "Keine Messnacht" else "Keine Planangabe"
+                val dose = if(track.sleep!=null) track.sleep[d]?.let { fmt(it.v1!!,2)+" h · "+Sleep.detail(it) } ?: "Keine Schlafzeit" else track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else if(track.wear) "Keine Messnacht" else "Keine Planangabe"
                 val sample = pick?.second
                 val readings = if (sample==null) "" else data.mapNotNull { s ->
                     s.points.firstOrNull { it.first==sample }?.let { s.name+" "+if(it.first.toLocalDate() in s.absent) "–" else fmtShort(it.second) }
@@ -205,7 +208,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 Small(listOf(if(track.alcohol) track.start(d).format(Exporter.dt)+" – "+track.start(d.plusDays(1)).format(Exporter.dt) else d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }
             if(track.wear && track.values.isEmpty() && track.eventTimes.orEmpty().isEmpty()) Small("Keine Messnacht in diesem Zeitraum.")
-            else if (!track.wear && !track.alcohol && track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
+            else if (track.sleep==null && !track.wear && !track.alcohol && track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
             Canvas(Modifier.fillMaxWidth().height(132.dp)
                 .semantics { contentDescription="$trackLabel. Y ${axis(scale.from,tick)} bis ${axis(scale.to,tick)}." }
                 .pointerInput(full,track,series) { detectTapGestures(onDoubleTap={ reset() }) { o ->
@@ -258,6 +261,13 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             val px=x(day.atStartOfDay().sec())
                             if(px in left..left+w) drawCircle(green,3.dp.toPx(),Offset(px,y(0.0)-2))
                         }
+                    } else if(track.sleep!=null) {
+                        track.sleep.forEach { (day,e) ->
+                            val a=x(track.start(day).sec())
+                            val b=x(track.start(day.plusDays(1)).sec())
+                            val top=y(e.v1!!)
+                            if(b>=left && a<=left+w) drawRect(sleepColor(e.source),Offset(a,top),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-top).coerceAtLeast(0f)))
+                        }
                     } else if(track.wear) {
                         var prev: Pair<LocalDate,Double>?=null
                         track.values.toSortedMap().forEach { (day,value) ->
@@ -290,6 +300,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 }
             }
             Small(when {
+                track.sleep!=null -> "Balken nach Aufwachdatum · Lücke = keine Angabe"
                 track.alcohol -> "12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei"
                 individual -> "Markierung = Ereignisbeginn · Punkt bei 0 = Messnacht ohne Ereignis"
                 track.wear -> "0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht"
@@ -355,6 +366,24 @@ private fun Modifier.plotGestures(key: Viewport, left: Float, right: Float, bott
                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                 }
             } while (event.changes.any { it.pressed })
+        }
+    }
+}
+
+private fun sleepColor(source:String)=when(source) {
+    Sleep.DEFAULT -> Color(0xFF80CBC4)
+    Sleep.WEAR -> Color(0xFF81D4FA)
+    else -> Color(0xFF548FF0)
+}
+
+@Composable
+private fun SleepLegend() {
+    Column {
+        listOf(Sleep.DEFAULT,Sleep.WEAR,Sleep.MANUAL).forEach { source ->
+            Row(verticalAlignment=Alignment.CenterVertically) {
+                Canvas(Modifier.size(12.dp)) { drawRect(sleepColor(source)) }
+                Small(source,modifier=Modifier.padding(start=5.dp))
+            }
         }
     }
 }

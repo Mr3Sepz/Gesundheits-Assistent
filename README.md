@@ -117,3 +117,10 @@ Die Android-Datei enthält keine O₂- und Pulsalarmspalten. Die Ereignisdetails
 Die voreingestellte HoloTC-Skala für Erwachsene ist eine persönliche Anzeigevorgabe in pmol/l. Unter 35 rot, 35–50 gelb (?), über 50 bis einschließlich 151 grün, über 151 lila. Keine allgemeingültigen klinischen Schwellen. Individuelle Laborgrenzen haben Vorrang. Alte HoloTC-Einträge ohne gültigen Bereich erhalten beim Laden eine Anzeige-Referenz. Keine automatische Umklassifizierung der Messart.
 
 Die Linie verbindet gemessenes Gesamt-B12 (rot) und grobe Schätzungen aus HoloTC × 4 (blau) chronologisch in pmol/l. Das grüne Band zeigt die Gesamt-B12-Referenz. Schätzpunkte dienen nur der visuellen Orientierung. Die Annahme eines festen Anteils von 25 % ist individuell unsicher, siehe [BOND Vitamin B-12 Review](https://doi.org/10.1093/jn/nxy201). Die Bewertung der HoloTC-Werte verwendet ausschließlich die Originalwerte.
+# Gesundheits-Assistent 1.9.0
+
+- Einzelne O₂-Ereignisse im Tagebuch löschen. Eine erneute Übernahme derselben Messnacht nach Bestätigung ersetzt die Ereignisse vollständig.
+- Schlafzeiten unter Alltag bearbeiten. WearO2 schätzt Beginn und Ende aus der Aufzeichnung, anfangs mit +10 und −5 Minuten. Die Korrekturen sind einstellbar. Manuelle Zeiten haben Vorrang.
+- Blutdruckimport mit Abfrage für fehlende Nächte. Zeitänderungen aktualisieren automatisch berechnete Mittelwerte. Für vorhandene Blutdruck- und WearO2-Daten ohne Schlafzeiten wird beim Update die gespeicherte Voreinstellung ergänzt.
+- Schlafdauer als Balkendiagramm auf beiden Achsen. Mint für Voreinstellung, Hellblau für Oxymeter, Mittelblau für manuelle Eingabe. Alle Quellen zählen im Durchschnitt.
+- Vor der Aktualisierung empfiehlt sich eine ZIP-Sicherung. Die Tragedauer liefert eine Schätzung, keine direkte Schlafmessung.

@@ -84,6 +84,7 @@ fun ImportPage(s: AppState) {
     fun load(b: ByteArray, d: Char? = null) { try { val t = TableReader.read(b, d); val hit = s.config.profiles.firstOrNull { Importer.matches(it, t) }; table = t; known = hit != null; p = (hit ?: Importer.suggest(t, file.substringBeforeLast('.').take(40).ifEmpty { "Neues Profil" })).copy(delimiter = d?.toString() ?: hit?.delimiter ?: ""); edit = p.maps.isEmpty(); err = null } catch (x: Exception) { table = null; err = x.message ?: "Die Datei lässt sich nicht lesen." } }
     var nights by remember { mutableStateOf<List<Entry>?>(null) }
     var replaceWear by remember { mutableStateOf(false) }
+    var bounds by remember { mutableStateOf<Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>>(emptyMap()) }
     fun pick(u: Uri) {
         busy=true
         bytes=null
@@ -98,56 +99,105 @@ fun ImportPage(s: AppState) {
                     val header=String(raw,0,minOf(raw.size,256),Charsets.UTF_8).substringBefore('\n')
                     if(header.contains("Sauerstoff Stufe") && header.contains("Pulsfrequenz")) {
                         val t=TableReader.read(raw)
-                        null to WearO2.read(t)
+                        null to WearO2.scan(t)
                     } else raw to null
                 }
-                if(wear!=null) nights=wear
+                if(wear!=null) { bounds=wear.second; nights=wear.first }
                 if(b!=null) {
                     file = ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Tabelle"; bytes = b; load(b) } } catch (x: Exception) { err = x.message ?: "Die Datei lässt sich nicht öffnen." }; busy = false } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) pick(u) }
     LaunchedEffect(Shared.uri) { Shared.uri?.let { Shared.uri = null; done = null; pick(it) } }
     val profileFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch { try { val n = withContext(Dispatchers.IO) { ImportProfile.fromJson(Json.obj(String(Backup.read(ctx, u)))) }; Store.config { c -> c.copy(profiles = c.profiles.filter { it.name != n.name } + n) }; done = "Profil „${n.name}“ hinzugefügt." } catch (x: Exception) { err = "Das ist kein Importprofil." } } }
     val t = table; val res = remember(t, p, s.entries) { if (t == null || p.maps.isEmpty()) null else runCatching { Importer.run(t, p, s.entries) } }; val r = res?.getOrNull()
-    val calc = remember(r, s.entries, s.config.rules) { r?.let { x ->
-        Pressure.averages(s.entries + x.entries, s.config.rules, x.entries.filter { it.type in T.PRESSURES }.map { if(it.type==T.PRESS) s.config.rules.bucket(it.at) else Pressure.avgDay(it) }.toSet())
-    } ?: emptyList() }
-    Page("Tabelle importieren", nav::back, bottom = if (r != null) { { Btn(if (r.entries.isEmpty()) "Nichts zu importieren" else "${r.entries.size} Werte importieren", { busy = true; scope.launch { try { if (remember_) Store.configNow { c -> c.copy(profiles = c.profiles.filter { it.name != p.name } + p) }; Store.importAll(r.entries)
-        val n = calc.groupingBy { it.type }.eachCount(); done = "${r.entries.size} Werte importiert." + (if (calc.isNotEmpty()) " Berechnet: ${n[T.PRESS_DAY] ?: 0} Tages-, ${n[T.PRESS_NIGHT] ?: 0} Nacht- und ${n[T.PRESS_24H] ?: 0} 24-Stunden-Durchschnitte." else "") + if (r.duplicates > 0) " ${r.duplicates} waren schon vorhanden." else ""; table = null } catch (x: Exception) { err = "Import fehlgeschlagen: ${x.message}" }; busy = false } }, primary = true, enabled = r.entries.isNotEmpty() && !busy) } } else null) {
+    val missing=remember(r,s.entries,s.config.rules) { Sleep.missing(r?.entries.orEmpty(),s.entries,s.config.rules) }
+    var ask by remember(r) { mutableStateOf(false) }
+    var individual by remember(r) { mutableStateOf(false) }
+    val edits=remember(missing,r) { mutableStateMapOf<LocalDate,Pair<LocalTime,LocalTime>>() }
+    val windows=missing.map { item ->
+        val day=item.at.toLocalDate()
+        val pair=edits[day]
+        if(pair==null || pair.first==pair.second || pair== (s.config.rules.nightStart to s.config.rules.dayStart)) item
+        else Sleep.make(day,pair.first,pair.second,Sleep.MANUAL)
+    }
+    val calc=remember(r,s.entries,windows,s.config.rules) {
+        if(r==null || r.entries.none { it.type in T.PRESSURES }) emptyList() else {
+            val days=r.entries.filter { it.type in T.PRESSURES }.map { it.at.toLocalDate() }.toSet()
+            Pressure.averages(s.entries+r.entries+windows,s.config.rules,days+days.map { it.plusDays(1) }+days.map { it.minusDays(1) })
+                .filter { avg -> s.entries.none { it.calculated && it.type==avg.type && it.at==avg.at && it.v1==avg.v1 && it.v2==avg.v2 } }
+        }
+    }
+    fun accept(extra:List<Entry>) {
+        if(r==null || busy) return
+        ask=false; busy=true
+        scope.launch {
+            try {
+                if(remember_) Store.configNow { c -> c.copy(profiles=c.profiles.filter { it.name!=p.name } + p) }
+                Store.importAll(r.entries+extra)
+                done="${r.entries.size} Werte importiert." + if(extra.isEmpty()) "" else " ${extra.size} Schlafzeiten ergänzt."
+                table=null
+            } catch(x:Exception) { err="Import fehlgeschlagen: ${x.message}" }
+            finally { busy=false }
+        }
+    }
+    if(ask) AlertDialog(onDismissRequest={ask=false},title={Text("Fehlende Schlafzeiten")},text={
+        Column {
+            Text("Für ${missing.size} Nächte fehlen Schlafzeiten. Voreinstellung ${s.config.rules.nightStart}–${s.config.rules.dayStart} Uhr übernehmen?")
+            if(!individual) TextButton({individual=true}) { Text("Schlafzeiten individuell eingeben") }
+            else androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max=360.dp)) {
+                items(missing.size) { i ->
+                    val day=missing[i].at.toLocalDate()
+                    val pair=edits[day] ?: (s.config.rules.nightStart to s.config.rules.dayStart)
+                    Text("Aufwachen · "+day.format(dDate))
+                    SleepFields(day,pair.first,pair.second) { a,b -> edits[day]=a to b }
+                    HorizontalDivider()
+                }
+            }
+        }
+    },confirmButton={TextButton({accept(if(individual) windows else missing)},enabled=!individual || edits.values.none { it.first==it.second }) {
+        Text(if(individual) "Übernehmen" else "Für alle übernehmen")
+    }},dismissButton={TextButton({ask=false;individual=false;edits.clear()}){ Text("Abbrechen") }})
+    Page("Tabelle importieren", nav::back, bottom = if (r != null) { { Btn(if (r.entries.isEmpty()) "Nichts zu importieren" else "${r.entries.size} Werte importieren", {
+        if(missing.isEmpty()) accept(emptyList()) else ask=true
+    },primary=true,enabled=r.entries.isNotEmpty() && !busy) } } else null) {
+        Text("Wichtig: Zuerst Oxymeterdaten importieren!",fontWeight=FontWeight.Bold)
+        Small("Die Schlafzeiten bestimmen die Tages- und Nachtmittelwerte des Blutdrucks. Fehlende Zeiten kannst du ergänzen.")
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Btn(if (t == null) "Datei wählen" else "Andere Datei wählen", { done = null; open.launch(arrayOf("*/*")) }, primary = t == null && nights==null, enabled = !busy, icon = Icons.Default.FileOpen); err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
         nights?.let { items ->
             val existing=s.entries.filter { it.type==T.WEAR }.associateBy { it.at }
             val overlaps=items.any { it.at in existing }
-            val changes=WearO2.changes(items,s.entries,replaceWear)
-            val preview=changes.associateBy { it.at }
+            val known=Sleep.index(s.entries)
             Panel("WearO2 · Vorschau") {
-                if(overlaps) {
-                    Choice("Bereits erfasste Nächte",listOf(false to "Ergänzen",true to "Neu berechnen und ersetzen"),replaceWear,{ replaceWear=it })
-                    if(replaceWear) Small("Die bisherigen Ereignisse der betroffenen Nächte werden vollständig ersetzt. Nur vollständige Nachtdateien verwenden.")
-                }
                 items.forEach { item ->
                     val old=existing[item.at]
-                    val result=preview[item.at] ?: old ?: item
+                    val result=item
+                    val day=item.at.toLocalDate()
+                    val (first,last)=bounds.getValue(day)
+                    val window=Sleep.recorded(first,last,s.config.rules,known[day])?.takeIf { it.at.toLocalDate()==day }
+                    if(window!=null) Small(Sleep.detail(window))
+                    else Small("Aufzeichnung zu kurz oder ohne passendes Aufwachdatum. Vorhandene Schlafzeit oder Voreinstellung wird verwendet.")
                     Small(item.at.format(dDate)+" · "+(old?.let { fmt(it.v1 ?: 0.0)+" → " } ?: "")+
                         fmt(result.v1 ?: 0.0)+" alarmnahe O₂-Ereignisse")
                 }
-                Small("Gespeichert werden nur die Anzahl pro Nacht und Ereignisdetails. Die Rohmessungen bleiben in deiner Datei.")
-                if(changes.isEmpty()) Text("Bereits importiert")
-                else Btn(if(replaceWear) "Nächte neu berechnen und ersetzen" else "Ins Tagebuch übernehmen",{
-                    busy=true
+                Small("Gespeichert werden Ereignisse, Schlafzeit und Aufzeichnungsgrenzen. Keine Rohmessreihe.")
+                fun saveWear() {
+                    if(busy) return
+                    replaceWear=false; busy=true
                     scope.launch {
                         try {
-                            val count=Store.importWear(items,replaceWear)
-                            done=if(count==0) "Bereits importiert" else "WearO2 · $count Nacht/Nächte gespeichert"
+                            val count=Store.importWear(items,bounds,overlaps)
+                            done="WearO2 · $count Nacht/Nächte gespeichert"
                             nights=null
-                        } catch(x:Exception) { err="WearO2-Import fehlgeschlagen." }
+                        } catch(x:Exception) { err="WearO2-Import fehlgeschlagen: ${x.message}" }
                         finally { busy=false }
                     }
-                },primary=true,enabled=!busy)
+                }
+                Btn("Ins Tagebuch übernehmen",{ if(overlaps) replaceWear=true else saveWear() },primary=true,enabled=!busy)
+                if(replaceWear) Confirm("Messnacht bereits vorhanden","Wirklich importieren? Vorhandene Nächte werden vollständig überschrieben. Gelöschte Ereignisse aus der Datei werden wiederhergestellt. Manuelle Schlafzeiten bleiben erhalten.","Überschreiben",{replaceWear=false}) { saveWear() }
             }
             return@Page
         }
-        if (t == null) { Small("WearO2-CSV aus Android und iOS wird automatisch erkannt. Nur Ereignisdetails und die Anzahl pro Nacht werden übernommen.")
+        if (t == null) { Small("WearO2-CSV aus Android und iOS wird automatisch erkannt. Schlafzeiten werden aus dem ersten und letzten Zeitstempel geschätzt.")
             Text("Die App erkennt Spalten wie Datum, Systolisch oder Vitamin D selbst. Passt etwas nicht, ordnest du es von Hand zu. Das Ergebnis merkt sie sich als Profil für die nächste Datei.")
             if (s.config.profiles.isNotEmpty()) Panel("Gespeicherte Profile") { s.config.profiles.forEach { x -> Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(x.name); Small(x.maps.joinToString(", ") { Importer.targetName(it.target) }) }; IconButton({ Backup.share(ctx, "importprofil-${x.name.replace(Regex("[^A-Za-z0-9äöüÄÖÜß]+"), "-")}.json", "application/json", Json.write(x.toJson()).toByteArray()) }) { Icon(Icons.Default.Share, "Profil teilen") }; IconButton({ Store.config { c -> c.copy(profiles = c.profiles - x) } }) { Icon(Icons.Default.Delete, "Profil löschen") } } } }
             TextButton({ profileFile.launch(arrayOf("*/*")) }) { Text("Profil aus Datei laden") }; return@Page }
@@ -167,7 +217,7 @@ fun ImportPage(s: AppState) {
         Toggle("Zuordnung als Profil merken", remember_) { remember_ = it }; if (remember_) Field("Name des Profils", p.name, { p = p.copy(name = it) })
         res?.exceptionOrNull()?.let { Text(it.message ?: "Fehler", color = MaterialTheme.colorScheme.error) }
         if (r != null) Panel("Vorschau") { Text("${r.entries.size} neue Werte" + (if (r.duplicates > 0) ", ${r.duplicates} schon vorhanden" else "") + if (r.errors.isNotEmpty()) ", ${r.errors.size} Probleme" else ""); r.entries.take(5).forEach { Small("${it.at.format(Exporter.dt)}: ${Catalog.get(it.type)?.short} ${Exporter.valueText(it, s.config.unit(it.type))}") }; if (r.entries.size > 5) Small("… und ${r.entries.size - 5} weitere")
-            if (calc.isNotEmpty()) { HorizontalDivider(); Text("Daraus berechnet", fontWeight = FontWeight.SemiBold); calc.takeLast(6).forEach { Small("${it.at.format(dDate)}: ${Catalog.get(it.type)?.short} ${Exporter.valueText(it, 0, false)} aus ${it.attrs["n"]} Messungen") }; Small("Tag ${s.config.rules.dayStart}–${s.config.rules.nightStart} Uhr, änderbar in den Einstellungen.") }
+            if (calc.isNotEmpty()) { HorizontalDivider(); Text("Daraus berechnet", fontWeight = FontWeight.SemiBold); calc.takeLast(6).forEach { Small("${it.at.format(dDate)}: ${Catalog.get(it.type)?.short} ${Exporter.valueText(it, 0, false)} aus ${it.attrs["n"]} Messungen") }; Small("Vorschau mit gespeicherten Schlafzeiten, sonst mit Voreinstellung.") }
             if (r.errors.isNotEmpty()) { HorizontalDivider(); r.errors.take(8).forEach { Small(it, MaterialTheme.colorScheme.error) }; if (r.errors.size > 8) Small("… und ${r.errors.size - 8} weitere") } }
     }
 }

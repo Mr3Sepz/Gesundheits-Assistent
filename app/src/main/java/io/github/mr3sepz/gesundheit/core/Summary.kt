@@ -32,7 +32,8 @@ class Summary(all: List<Entry>, val from: LocalDate, val to: LocalDate) {
             sec("Bewegung", listOf(num("Minuten pro Tag", a.activity, b?.activity, 0)))
             for (m in Catalog.all) { if (m.kind != Kind.VALUE || m.id in setOf(T.WEIGHT, T.HEIGHT,T.ALCOHOL,T.WEAR)) continue
                 val u = m.unit(unitOf(m.id)); val x = a.stat(m.id); val y = b?.stat(m.id); fun c(v: Double?) = v?.let { u.fromBase(it) }
-                sec("${m.name} (${u.label})", listOf(num("Durchschnitt", c(x?.mean), c(y?.mean), u.decimals), num("Letzter Wert", c(x?.last), c(y?.last), u.decimals))) }
+                val warning=m.id==T.SLEEP && (a.entries+b?.entries.orEmpty()).any { it.type==T.SLEEP && it.source==Sleep.DEFAULT }
+                sec("${m.name} (${u.label})", listOf(num("Durchschnitt", c(x?.mean), c(y?.mean), u.decimals), num("Letzter Wert", c(x?.last), c(y?.last), u.decimals),if(warning) Row(Sleep.WARNING,"","","") else null)) }
             for ((t, n, title) in listOf(Triple(T.STOOL, Catalog.stool, "Stuhlgang"), Triple(T.URINE, Catalog.urine, "Wasserlassen"))) { val x = a.counts(t, n).toMap(); val y = b?.counts(t, n)?.toMap().orEmpty()
                 sec("$title (Anzahl)", n.filter { it in x || it in y }.map { num(it, (x[it] ?: 0).toDouble(), if (b == null) null else (y[it] ?: 0).toDouble(), 0) }) }
             return out

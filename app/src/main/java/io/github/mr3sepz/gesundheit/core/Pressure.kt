@@ -10,6 +10,7 @@ data class BpRules(
     val nightStart: LocalTime = LocalTime.of(22, 0),
     val skipFlagged: Boolean = false,
     val weighted24h: Boolean = false,
+    val delay:Int=10, val early:Int=5,
 ) {
     fun isNight(t: LocalTime) = if (dayStart < nightStart) t < dayStart || t >= nightStart else t >= nightStart && t < dayStart
     /** Kalendertag, zu dem eine Messung zählt: von Tagesbeginn bis Tagesbeginn. Die Nacht gehört zum Tag davor. */
@@ -42,21 +43,27 @@ object Pressure {
         val manual = entries.filter { it.type in T.PRESSURES && it.type != T.PRESS && !it.calculated }
             .map { it.type to avgDay(it) }.toSet()
         val out = ArrayList<Entry>()
-        entries.filter { usable(it, r) }.groupBy { r.bucket(it.at) }.forEach { (day, l) ->
-            if (days != null && day !in days) return@forEach
-            val (n, d) = l.partition { r.isNight(it.at.toLocalTime()) }
+        val calendar=Sleep.Calendar(entries,r)
+        val groups=entries.filter { usable(it,r) }.groupBy { calendar.classify(it.at) }
+        val dates=groups.keys.map { if(it.second) it.first.minusDays(1) else it.first }.distinct()
+        dates.forEach { day ->
+            val wake=day.plusDays(1)
+            val n=groups[wake to true].orEmpty()
+            val d=groups[day to false].orEmpty()
+            val l=d+n
             val md = if (d.size >= MIN) mean(d) else null
             val mn = if (n.size >= MIN) mean(n) else null
             fun add(type: String, m: Mean, full: Boolean) {
-                if (type to day in manual) return
-                out += Entry(type = type, at = stamp(type, day), v1 = m.sys, v2 = m.dia, v3 = m.pulse,
+                val date=if(type==T.PRESS_NIGHT) wake else day
+                if (type to date in manual || days!=null && date !in days) return
+                out += Entry(type = type, at = stamp(type, date), v1 = m.sys, v2 = m.dia, v3 = m.pulse,
                     attrs = mapOf("calc" to "1", "n" to m.n.toString(), "full" to if (full) "1" else "0"), source = "Berechnet")
             }
             if (md != null) add(T.PRESS_DAY, md, md.n >= FULL_DAY)
             if (mn != null) add(T.PRESS_NIGHT, mn, mn.n >= FULL_NIGHT)
             if (md != null && mn != null) {
                 val all = if (r.weighted24h) {
-                    val wn = r.nightHours / 24; val wd = 1 - wn
+                    val wn = calendar.night(wake).v1!! / 24; val wd = 1 - wn
                     val p = if (md.pulse != null && mn.pulse != null) md.pulse * wd + mn.pulse * wn else md.pulse ?: mn.pulse
                     Mean(md.sys * wd + mn.sys * wn, md.dia * wd + mn.dia * wn, p, md.n + mn.n)
                 } else mean(l)!!
@@ -68,7 +75,7 @@ object Pressure {
 
     /** Durchschnitte stehen im Tagebuch an festen Uhrzeiten ihres Tages. */
     fun stamp(type: String, day: LocalDate): LocalDateTime = when (type) {
-        T.PRESS_DAY -> day.atTime(21, 57); T.PRESS_NIGHT -> day.atTime(23, 58); else -> day.atTime(23, 59)
+        T.PRESS_DAY -> day.atTime(21, 57); T.PRESS_NIGHT -> day.atStartOfDay(); else -> day.atTime(23, 59)
     }
     fun avgDay(e: Entry): LocalDate = e.at.toLocalDate()
 

@@ -25,8 +25,12 @@ fun SettingsPage(s: AppState) {
             Choice("Thema", Look.entries.map { it to it.title }, c.look, { x -> set { it.copy(look = x) } })
             if (c.look == Look.MATERIAL) { Choice("Helligkeit", listOf(0 to "Wie das System", 1 to "Hell", 2 to "Dunkel"), c.dark, { x -> set { it.copy(dark = x) } }); if (Build.VERSION.SDK_INT >= 31) Toggle("Farben vom Hintergrundbild", c.dynamic) { x -> set { it.copy(dynamic = x) } } } }
         Panel("Blutdruck-Durchschnitte") {
-            Text("Diese Zeiten legen fest, welche Messungen zum Tag und welche zur Nacht zählen. Am genauesten sind deine üblichen Schlafzeiten.")
+            Text("Voreinstellung für fehlende Schlafzeiten. Bereits gespeicherte Zeiträume bleiben erhalten.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { TimeField("Tag beginnt", c.rules.dayStart, { x -> if (x != c.rules.nightStart) set { it.copy(rules = it.rules.copy(dayStart = x)) } }, Modifier.weight(1f)); TimeField("Nacht beginnt", c.rules.nightStart, { x -> if (x != c.rules.dayStart) set { it.copy(rules = it.rules.copy(nightStart = x)) } }, Modifier.weight(1f)) }
+            Small("Oxymeter · Korrekturen auch für gespeicherte Aufzeichnungen. Manuelle Zeiten bleiben erhalten.")
+            val minutes=(0..120).map { it to "$it min" }
+            Choice("Einschlafzeit nach Anlegen",minutes,c.rules.delay,{ v -> set { it.copy(rules=it.rules.copy(delay=v)) } })
+            Choice("Wachzeit vor Ablegen",minutes,c.rules.early,{ v -> set { it.copy(rules=it.rules.copy(early=v)) } })
             Toggle("Messungen mit Gerätehinweis auslassen", c.rules.skipFlagged, "Zum Beispiel, wenn die Uhr „bewegt, möglicherweise ungenau“ meldet. Die Messung selbst bleibt im Tagebuch.") { x -> set { it.copy(rules = it.rules.copy(skipFlagged = x)) } }
             Toggle("24-Stunden-Wert nach Zeit gewichten", c.rules.weighted24h, "Sinnvoll, wenn tagsüber viel öfter gemessen wird als nachts. Aus: einfacher Durchschnitt aller Messungen.") { x -> set { it.copy(rules = it.rules.copy(weighted24h = x)) } }
             Small("Änderungen berechnen alle vorhandenen Durchschnitte neu.") }

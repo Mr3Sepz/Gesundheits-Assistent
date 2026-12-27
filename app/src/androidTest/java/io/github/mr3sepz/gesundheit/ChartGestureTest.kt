@@ -202,4 +202,19 @@ class ChartGestureTest {
         rule.onNodeWithContentDescription("Diagramm.",substring=true).assertExists()
         rule.onNodeWithContentDescription("O₂-Einzelereignisse",substring=true).performScrollTo().assertIsDisplayed()
     }
+    @Test fun sleepOnBothAxes() {
+        val day=java.time.LocalDate.of(2040,3,7)
+        val night=Sleep.preset(day,Config().rules)
+        val nights=mapOf(day to night)
+        val track=DoseTrack("Schlafdauer","h",day,day,mapOf(day to 8.0),sleep=nights)
+        val bars=Series("Schlafdauer",Color.Blue,listOf(track.start(day) to 8.0),style=PlotStyle.DAY_BAR,sleep=nights)
+        rule.setContent { AppTheme(Config()) {
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+                LineChart(listOf(bars),emptyList(),"h",false)
+                LineChart(listOf(Series("Test",Color.Red,listOf(day.atStartOfDay() to 110.0))),emptyList(),"mmHg",false,track=track)
+            }
+        } }
+        rule.onAllNodesWithText("Voreinstellung").assertCountEquals(2)
+        rule.onNodeWithContentDescription("Schlafdauer (h). Y",substring=true).performScrollTo().assertIsDisplayed()
+    }
 }

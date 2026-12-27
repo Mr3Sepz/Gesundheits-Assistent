@@ -48,7 +48,18 @@ object Store {
             d.rawQuery("SELECT id,json FROM plan", null).use { c -> while (c.moveToNext()) p += MedPlan.fromJson(Json.obj(c.getString(1))).copy(id = c.getLong(0)) }
             val cfg = d.rawQuery("SELECT v FROM kv WHERE k='config'", null).use { c -> if (c.moveToFirst()) Config.fromJson(Json.obj(c.getString(0))) else Config() }
             Catalog.custom = cfg.customs
-            flow.value = AppState(e.map { Labs.withHoloReference(it,cfg.labDefaults,cfg.person) }.sortedWith(order), p, cfg, true)
+            val migrated=d.rawQuery("SELECT 1 FROM kv WHERE k='sleep190'",null).use { it.moveToFirst() }
+            val loaded=if(migrated) e else {
+                d.beginTransaction()
+                try {
+                    val added=Sleep.missing(e,e,cfg.rules).map { it.copy(id=d.insertOrThrow("entry",null,values(it))) }
+                    val result=recompute(d,e+added,cfg.rules,null)
+                    d.execSQL("INSERT INTO kv(k,v) VALUES('sleep190','1')")
+                    d.setTransactionSuccessful()
+                    result
+                } finally { d.endTransaction() }
+            }
+            flow.value = AppState(loaded.map { Labs.withHoloReference(it,cfg.labDefaults,cfg.person) }.sortedWith(order), p, cfg, true)
             fillSchedule()
         } catch (x: Exception) { flow.value = AppState(loaded = true, error = "Die Daten konnten nicht gelesen werden: ${x.message}") }
     }
@@ -59,13 +70,18 @@ object Store {
     /** Schreibt in einer Transaktion und veröffentlicht danach den neuen Stand. */
     private fun write(save: List<Entry>, delete: Set<Long>, recalc: Boolean = true): List<Entry> {
         val cur = flow.value; val byId = cur.entries.associateBy { it.id }; val r = cur.config.rules
-        val touched = (save + save.mapNotNull { byId[it.id] } + delete.mapNotNull { byId[it] }).filter { it.type in T.PRESSURES }
-        val days = touched.mapTo(HashSet()) { if (it.type == T.PRESS) r.bucket(it.at) else Pressure.avgDay(it) }
+        val touched=(save + save.mapNotNull { byId[it.id] } + delete.mapNotNull { byId[it] })
+            .filter { it.type in T.PRESSURES || it.type==T.SLEEP }
+        val days=touched.flatMap { e ->
+            val day=e.at.toLocalDate()
+            listOf(day.minusDays(1),day,day.plusDays(1))
+        }.toSet()
+        val extras=if(touched.isEmpty()) emptyList() else Sleep.missing(save,cur.entries+save,r)
         val d = db.writableDatabase; val saved = ArrayList<Entry>(); var next: List<Entry> = cur.entries
         d.beginTransaction()
         try {
             delete.forEach { d.delete("entry", "id=?", arrayOf(it.toString())) }
-            save.forEach { raw -> val e = if (raw.id == 0L) Labs.snapshot(raw,cur.config.labDefaults,cur.config.person) else raw; if (e.id == 0L) saved += e.copy(id = d.insertOrThrow("entry", null, values(e))) else { d.update("entry", values(e), "id=?", arrayOf(e.id.toString())); saved += e } }
+            (save+extras).forEach { raw -> val e = if (raw.id == 0L) Labs.snapshot(raw,cur.config.labDefaults,cur.config.person) else raw; if (e.id == 0L) saved += e.copy(id = d.insertOrThrow("entry", null, values(e))) else { d.update("entry", values(e), "id=?", arrayOf(e.id.toString())); saved += e } }
             val gone = delete + saved.map { it.id }
             next = next.filter { it.id !in gone } + saved
             if (recalc && days.isNotEmpty()) next = recompute(d, next, r, days)
@@ -82,10 +98,24 @@ object Store {
 
     fun save(vararg e: Entry, delete: Set<Long> = emptySet()) = launch { write(e.toList(), delete); Reminders.schedule(app) }
     fun delete(ids: Set<Long>) = launch { write(emptyList(), ids); Reminders.schedule(app) }
-    suspend fun importWear(nights:List<Entry>,replace:Boolean=false) = withContext(io) {
-        val changes=WearO2.changes(nights,flow.value.entries,replace)
-        if(changes.isNotEmpty()) write(changes,emptySet(),false)
-        changes.size
+    suspend fun importWear(nights:List<Entry>,bounds:Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>,replace:Boolean) = withContext(io) {
+        val state=flow.value
+        val known=Sleep.index(state.entries)
+        require(replace || state.entries.none { e -> e.type==T.WEAR && nights.any { it.at==e.at } })
+        val changes=WearO2.changes(nights,state.entries,true)
+        val windows=nights.mapNotNull { item ->
+            val day=item.at.toLocalDate()
+            val old=known[day]
+            val (first,last)=bounds.getValue(day)
+            val actual=Sleep.recorded(first,last,state.config.rules,old)?.takeIf { it.at.toLocalDate()==day }
+            (actual ?: old ?: Sleep.preset(day,state.config.rules)).takeIf { it!=old }
+        }
+        if(changes.isNotEmpty() || windows.isNotEmpty()) write(changes+windows,emptySet())
+        nights.size
+    }
+    fun removeEvent(id:Long,key:String)=launch {
+        val night=flow.value.entries.firstOrNull { it.id==id && it.type==T.WEAR } ?: return@launch
+        write(listOf(WearO2.remove(night,key)),emptySet())
     }
     suspend fun importAll(l: List<Entry>) = withContext(io) { write(l, emptySet()) }
 
@@ -109,7 +139,12 @@ object Store {
             fillSchedule()
             Reminders.schedule(app)
         }
-        if (c.rules != old.rules) recalcAll()
+        if (c.rules != old.rules) {
+            val adjusted=flow.value.entries.filter { it.type==T.SLEEP && it.source==Sleep.WEAR }
+                .mapNotNull { e -> Sleep.adjust(e,c.rules).takeIf { it!=e } }
+            if(adjusted.isNotEmpty()) write(adjusted,emptySet(),false)
+            recalcAll()
+        }
         if (c.remind != old.remind || c.remindVac != old.remindVac || c.recheckMin != old.recheckMin || c.repeatMin != old.repeatMin || c.daysBack != old.daysBack) { fillSchedule(); Reminders.schedule(app) }
     }
     private fun recalcAll() {

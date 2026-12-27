@@ -11,12 +11,12 @@ object Catalog {
     val builtIn: List<Metric> = listOf(
         Metric(T.PRESS, "Blutdruck (Einzelmessung)", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(140.0, 90.0),
             "Ein gemessener Wert zu einem bestimmten Zeitpunkt", "Blutdruck"),
-        Metric(T.PRESS_DAY, "Blutdruck – Tagesdurchschnitt", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(135.0, 85.0),
-            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Ø Tag"),
-        Metric(T.PRESS_NIGHT, "Blutdruck – Nachtdurchschnitt", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(120.0, 70.0),
-            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Ø Nacht"),
-        Metric(T.PRESS_24H, "Blutdruck – 24-Stunden-Durchschnitt", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(130.0, 80.0),
-            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Ø 24 h"),
+        Metric(T.PRESS_DAY, "Blutdruck – Wachphase (Ø)", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(135.0, 85.0),
+            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Wachphase (Ø)"),
+        Metric(T.PRESS_NIGHT, "Blutdruck – Schlafphase (Ø)", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(120.0, 70.0),
+            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck Schlafphase (Ø)"),
+        Metric(T.PRESS_24H, "Blutdruck – 24 Stunden (Ø)", Cat.PRESSURE, bp, 20.0, 300.0, Kind.PRESSURE, bpRefs(130.0, 80.0),
+            "Wird aus Einzelmessungen berechnet oder von Hand eingetragen", "Blutdruck 24 Stunden (Ø)"),
 
         Metric(T.WEIGHT, "Gewicht", Cat.BODY, listOf(MUnit("kg", 1.0, 1), MUnit("lb", 2.2046226, 1)), 1.0, 500.0),
         Metric(T.WAIST, "Taillenumfang", Cat.BODY, len, 20.0, 300.0, short = "Taille"),

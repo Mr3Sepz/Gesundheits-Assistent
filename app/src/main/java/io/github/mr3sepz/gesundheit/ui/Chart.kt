@@ -21,12 +21,28 @@ import kotlin.math.*
 
 enum class PlotStyle { LINE, DAY_BAR, EVENT, POINTS }
 
-data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE, val sleep:Map<LocalDate,Entry>?=null)
+data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE, val sleep:Map<LocalDate,Entry>?=null, val pressure:String?=null)
+internal val Series.average get() = pressure!=null && pressure!=T.PRESS
+
+// Erst an fehlenden Kalendertagen trennen, dann jeden Abschnitt einzeln glätten.
+internal fun Series.runs():List<List<Pair<LocalDateTime,Double>>> {
+    if(!average) return listOf(points)
+    val result=mutableListOf<List<Pair<LocalDateTime,Double>>>()
+    var start=0
+    for(i in 1 until points.size) {
+        if(points[i].first.toLocalDate()>points[i-1].first.toLocalDate().plusDays(1)) {
+            result.add(points.subList(start,i))
+            start=i
+        }
+    }
+    if(start<points.size) result.add(points.subList(start,points.size))
+    return result
+}
 data class Band(val at: LocalDateTime, val low: Double?, val high: Double?, val label: String)
 data class Ref(val value: Double, val label: String, val color: Color)
 
-private fun LocalDateTime.sec() = toEpochSecond(ZoneOffset.UTC).toDouble()
-private fun Double.time(): LocalDateTime = LocalDateTime.ofEpochSecond(toLong(), 0, ZoneOffset.UTC)
+internal fun LocalDateTime.sec() = toEpochSecond(ZoneOffset.UTC).toDouble()
+internal fun Double.time(): LocalDateTime = LocalDateTime.ofEpochSecond(toLong(), 0, ZoneOffset.UTC)
 private val eventStamp=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
 private fun Series.stamp(time:LocalDateTime) = when(style) {
     PlotStyle.EVENT -> time.format(eventStamp)
@@ -38,7 +54,7 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 
 /** Liniendiagramm: mit zwei Fingern zoomen, seitlich schieben, antippen für den genauen Wert, doppelt tippen zum Zurücksetzen. */
 @Composable
-fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false) {
+fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false, title:String = "") {
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
     val bars=data.any { it.style==PlotStyle.DAY_BAR }
@@ -78,9 +94,16 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
+    val limit=if(track?.eventTimes!=null) 1.0 else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
+    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints))
     Column(modifier) {
         if(data.any { it.sleep!=null }) SleepLegend()
-        Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+        val selected=pick
+        val type=selected?.first?.pressure
+        val state=LocalAnalysis.current
+        if(state!=null && selected!=null && type!=null && type!=T.PRESS)
+            PressureInfo(state,type,selected.second,unit=="pro Minute")
+        else Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
         val currentLeft by rememberUpdatedState(left)
         val currentAuto by rememberUpdatedState(automatic)
@@ -170,14 +193,16 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         return@forEach
                     }
                     val shown = s.points.filter { it.first.sec() in x0..x1 }; val many = shown.size > 150
-                    if (!joinPoints) drawPath(line(s.points), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
-                    val radius = if(joinPoints) 4.dp.toPx() else markerSize(shown.size).dp.toPx()
+                    if (!joinPoints) s.runs().forEach { run -> drawPath(line(run), s.color.copy(alpha = if (trend) .3f else 1f), style = Stroke(if (many) 1.2.dp.toPx() else 2.dp.toPx(), join = StrokeJoin.Round, pathEffect = if (s.hollow) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null)) }
+                    val radius = if(joinPoints) 4.dp.toPx() else max(if(s.average) 1 else 0,markerSize(shown.size)).dp.toPx()
                     if (radius>0) shown.forEach { p ->
                         val o = Offset(px(p.first),py(p.second))
                         drawCircle(s.color.copy(alpha=if (!joinPoints && trend && shown.size>3) .5f else 1f),radius,o)
                         if (s.hollow && shown.size<=30) drawCircle(c.surface,radius/2,o)
                     }
-                    if (!joinPoints && trend && s.points.size > 3) drawPath(line(smooth(s.points)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+                    if (!joinPoints && trend) s.runs().filter { it.size>3 }.forEach { run ->
+                        drawPath(line(smooth(run)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
+                    }
                 }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }
@@ -185,7 +210,6 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         if (track!=null) {
             val green = if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
             val individual=track.eventTimes!=null
-            val limit = if(individual) 1.0 else (track.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
             val base = Viewport(0.0,limit*1.12)
             val scale = lower ?: base
             val tick = niceStep(scale.span,3)
@@ -314,7 +338,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
 /** Gleitender Mittelwert über bis zu 7 benachbarte Werte. */
 fun smooth(p: List<Pair<LocalDateTime, Double>>) = p.indices.map { i -> val k = min(3, min(i, p.lastIndex - i)); p[i].first to p.subList(i - k, i + k + 1).map { it.second }.average() }
 
-private fun ticks(a: Double, b: Double, n: Int): Pair<List<Double>, DateTimeFormatter> {
+internal fun ticks(a: Double, b: Double, n: Int): Pair<List<Double>, DateTimeFormatter> {
     val d = (b - a) / 86400.0 / n
     fun f(p: String) = DateTimeFormatter.ofPattern(p, java.util.Locale.GERMANY)
     if(d<1.0/24) {
@@ -329,7 +353,7 @@ private fun ticks(a: Double, b: Double, n: Int): Pair<List<Double>, DateTimeForm
     val l = ArrayList<Double>(); while (t.atStartOfDay().sec() <= b) { l += t.atStartOfDay().sec(); t = t.plusMonths(m) }; return l to f(if (m >= 12) "yyyy" else "MMM yy")
 }
 
-private fun axis(value: Double, step: Double): String {
+internal fun axis(value: Double, step: Double): String {
     val digits = ceil(-log10(step)).toInt().coerceIn(0,8)
     return fmt(if (abs(value)<step/100) 0.0 else value,digits)
 }
@@ -370,7 +394,7 @@ private fun Modifier.plotGestures(key: Viewport, left: Float, right: Float, bott
     }
 }
 
-private fun sleepColor(source:String)=when(source) {
+internal fun sleepColor(source:String)=when(source) {
     Sleep.DEFAULT -> Color(0xFF80CBC4)
     Sleep.WEAR -> Color(0xFF81D4FA)
     else -> Color(0xFF548FF0)

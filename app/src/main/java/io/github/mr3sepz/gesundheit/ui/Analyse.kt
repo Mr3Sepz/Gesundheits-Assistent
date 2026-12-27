@@ -90,10 +90,12 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             } else PlanView.track(s.plans,name,unit,if(T.WEAR in chosen) start.minusDays(1) else start,to)
         }
     }
+    val charts=remember { linkedMapOf<Any,PrintChart>() }
     val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
             if (combinedB12) B12Info()
+            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to)
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
@@ -124,16 +126,23 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             Choice("Zweite Y-Achse",secondaryOptions,selection,{ Sel.drug=it })
         }
         val x = LocalExtra.current
+        CompositionLocalProvider(LocalCharts provides charts, LocalAnalysis provides s) {
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
             else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0],Sel.wearIndividual,track)
             else if (Sel.cat == Cat.PRESSURE) {
-                val series = shown.flatMapIndexed { i, m -> val l = data.filter { it.type == m.id }; val pre = if (shown.size > 1) (if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck ")) + " " else ""
-                    listOf(Series(pre + "systolisch", x.series[(i * 2) % 8], l.mapNotNull { e -> e.v1?.let { e.at to it } }), Series(pre + "diastolisch", x.series[(i * 2 + 1) % 8], l.mapNotNull { e -> e.v2?.let { e.at to it } }, true)) }
+                val label=shown.joinToString(", ") { pressureName(it.id) }
+                val series = shown.flatMapIndexed { i,m ->
+                    val rows=data.filter { it.type==m.id }
+                    val pre=if(shown.size>1) pressureName(m.id)+" · " else ""
+                    listOf(Series(pre+"systolisch",x.series[(i*2)%8],rows.mapNotNull { e -> e.v1?.let { e.at to it } },pressure=m.id),
+                        Series(pre+"diastolisch",x.series[(i*2+1)%8],rows.mapNotNull { e -> e.v2?.let { e.at to it } },true,pressure=m.id))
+                }
                 val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value, it.label, x.series[it.series]) } else emptyList()
-                Block("Blutdruck", series, refs, "mmHg",track=track)
-                val p = shown.mapIndexed { i, m -> Series(if (m.id == T.PRESS) "Einzeln" else m.short.removePrefix("Blutdruck "), x.series[(i * 2 + 3) % 8], data.filter { it.type == m.id }.mapNotNull { e -> e.v3?.let { e.at to it } }) }
-                if (p.any { it.points.isNotEmpty() }) Block("Puls", p, emptyList(), "pro Minute",track=track)
+                Block("Blutdruck – "+label,series,refs,"mmHg",track=track)
+                val p=shown.mapIndexed { i,m -> Series(pressureName(m.id),x.series[(i*2+3)%8],
+                    data.filter { it.type==m.id }.mapNotNull { e -> e.v3?.let { e.at to it } },pressure=m.id) }
+                if(p.any { it.points.isNotEmpty() }) Block("Puls – "+label,p,emptyList(),"pro Minute",track=track)
             } else {
                 if (combinedB12) {
                     fun points(type: String) = data.filter { it.type == type }.mapNotNull { e -> B12Overview.totalPmol(e)?.let { e.at to it } }
@@ -192,6 +201,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 }
             }
         }
+        }
         shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
             if(m.id==T.SLEEP && l.any { it.source==Sleep.DEFAULT }) Small(Sleep.WARNING)
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
@@ -209,7 +219,7 @@ private fun refs(s: AppState, m: Metric, now: LocalDateTime): List<RefLine> {
 private fun Block(title: String, series: List<Series>, refs: List<Ref>, unit: String, bands: List<Band> = emptyList(),track: DoseTrack? = null, joinPoints: Boolean = false) = Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     Text(title, fontWeight = FontWeight.SemiBold)
     if (series.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) { series.filter { it.points.isNotEmpty() }.forEach { Row(verticalAlignment = Alignment.CenterVertically) { Canvas(Modifier.size(12.dp)) { drawCircle(it.color); }; Small(it.name + if (it.hollow) " (gestrichelt)" else "", modifier = Modifier.padding(start = 6.dp)) } } }
-    LineChart(series, refs, unit, Sel.trend && title!="Alkohol",bands=bands,track=track,joinPoints=joinPoints) }
+    LineChart(series, refs, unit, Sel.trend && title!="Alkohol",bands=bands,track=track,joinPoints=joinPoints,title=title) }
 
 @Composable
 fun ComparePage(s: AppState) {
@@ -258,6 +268,6 @@ internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Co
         parts.map { Series("WearO2",color,it) }
         }
     }
-    LineChart(segments,emptyList(),"Ereignisse",false,track=track)
+    LineChart(segments,emptyList(),"Ereignisse",false,track=track,title=if(individual) "Alarmnahe O₂-Einzelereignisse" else "Alarmnahe O₂-Ereignisse/Nacht")
     Small(if(individual) "Markierung = Ereignisbeginn (lokale Uhrzeit) · Punkt bei 0 = Messnacht ohne Ereignis" else "0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht")
 }

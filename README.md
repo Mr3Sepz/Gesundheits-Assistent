@@ -129,3 +129,12 @@ Die Linie verbindet gemessenes Gesamt-B12 (rot) und grobe Schätzungen aus HoloT
 Schlafbalken reichen vom Mittag des Vortags bis Mittag am Aufwachdatum. Ihre Höhe ist die Schlafdauer. Beginn und Ende stehen in den Details. Die Statistik enthält auch die vorbelegten Zeiten und weist darauf hin. Ein Schlafzeitraum pro Aufwachdatum, lokale Uhrzeit ohne Zeitzonenwechsel. Lücken innerhalb der Aufzeichnung werden überbrückt. Liefert eine Datei nach Korrektur keine positive Dauer mit passendem Aufwachdatum, bleibt die bisherige Schlafzeit oder die Voreinstellung bestehen.
 
 Das Nachtmittel trägt das Aufwachdatum, der Tag reicht vom Aufwachen bis zum nächsten Schlafbeginn. Für das 24-Stunden-Profil bleiben Tag und nachfolgende Nacht zusammen. Manuelle und vom Gerät gelieferte Durchschnittswerte behalten ihre Zuordnung. Vorhandene gespeicherte Einstellungen bleiben unverändert. Ohne gespeicherte Zeiten gilt 23–07 Uhr. Die ursprünglichen Aufzeichnungsgrenzen werden für spätere Korrekturen gespeichert.
+
+### Auswertung ab 1.9.1
+
+- Blutdruck und Puls unterscheiden Einzelmessungen, Wachphase, Schlafphase und 24 Stunden. Fehlende Mittelwerte unterbrechen auch die geglättete Linie.
+- Einen Mittelwert antippen und über das Info-Symbol die Einzelmessungen und passenden Tagebuchnotizen ansehen. Übernommene Mittelwerte bleiben als solche erkennbar.
+- PDF im A4-Hochformat speichern oder teilen. Höchstens zwei vollständige Diagramme pro Seite, Statistik optional und Notizen nur auf Wunsch im Anhang. PNG und CSV bleiben verfügbar.
+- Berechnungsregeln, Datenbank, Sicherungsformat und Offline-Betrieb bleiben unverändert.
+
+Die PDF übernimmt den Zoom und die zweite Achse. Die Kennzahlen zählen die Punkte der Hauptreihen im sichtbaren Zeitfenster. Der separat wählbare Notizanhang umfasst den gesamten ausgewählten Zeitraum. Bei zu vielen Beschriftungen für eine einzelne Seite fordert die App zur kleineren Auswahl auf.

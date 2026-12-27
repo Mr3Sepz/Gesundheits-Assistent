@@ -1,0 +1,70 @@
+package io.github.mr3sepz.gesundheit
+
+import android.graphics.Bitmap
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
+import androidx.compose.ui.graphics.Color
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.mr3sepz.gesundheit.core.*
+import io.github.mr3sepz.gesundheit.ui.*
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.time.*
+
+class AnalysisTest {
+    private val d=LocalDate.of(2035,5,4)
+    private val a=d.atStartOfDay()
+    private val rules=BpRules(skipFlagged=true,weighted24h=true)
+    @Test fun detailsAndNotes() {
+        val entries=listOf(
+            Sleep.make(d.plusDays(1),LocalTime.of(0,30),LocalTime.of(8,0),Sleep.MANUAL),
+            Entry(type=T.NOTE,at=a,note="A"),Entry(type=T.NOTE,at=a.plusDays(1),note="B"),
+            Entry(type=T.NOTE,at=a.plusDays(2),note="C")
+        )+listOf(500,1440,1470,1475,1510,1920).map { m ->
+            Entry(type=T.PRESS,at=a.plusMinutes(m.toLong()),v1=120.0,v2=75.0,v3=if(m==1510) null else 60.0,
+                attrs=if(m==1475) mapOf("flag" to "x") else emptyMap())
+        }
+        val avgs=Pressure.averages(entries,rules)
+        fun detail(type:String,pulse:Boolean=false)=PressureDetail(avgs.single { it.type==type },entries,rules,pulse)
+        assertEquals(2,detail(T.PRESS_DAY).rows.size)
+        assertEquals(2,detail(T.PRESS_NIGHT).rows.size)
+        assertEquals(1,detail(T.PRESS_NIGHT,true).rows.size)
+        assertEquals(4,detail(T.PRESS_24H).rows.size)
+        assertEquals(listOf("A","B"),detail(T.PRESS_NIGHT).notes.map { it.note })
+        assertEquals(1,detail(T.PRESS_DAY).notes.size)
+        assertEquals(2,detail(T.PRESS_24H).notes.size)
+        assertTrue(PressureDetail(avgs.first().copy(attrs=emptyMap()),entries,rules,false).rows.isEmpty())
+    }
+    private val s=Series("Wachphase",Color.Blue,listOf(0,1,2,3,5,7).map { a.plusDays(it.toLong()) to 120.0 },pressure=T.PRESS_DAY)
+    @Test fun gaps() {
+        assertEquals(listOf(4,1,1),s.runs().map { smooth(it).size })
+        assertEquals(1,s.copy(pressure=T.PRESS).runs().size)
+    }
+    @Test fun printLayout() {
+        val chart=PrintChart("Blutdruck",listOf(s),"mmHg",emptyList(),emptyList(),null,Viewport(a.sec(),a.plusDays(8).sec()),Viewport(90.0,140.0),Viewport(0.0,10.0),true,false)
+        fun checkPdf(plots:List<PrintChart>,notes:List<Entry> = emptyList(),stats:Boolean=true):Int {
+            val file=File.createTempFile("a4-", ".pdf",InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
+            try {
+                file.writeBytes(AnalysisPdf.render(plots,d,d.plusDays(8),stats,notes))
+                return PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+                    repeat(pdf.pageCount) { i -> pdf.openPage(i).use { page ->
+                        assertEquals(595,page.width)
+                        assertEquals(842,page.height)
+                        val b=Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888)
+                        page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        for(y in 0 until 842) for(x in listOf(10,584)) assertEquals(-1,b.getPixel(x,y))
+                        assertTrue((80..780).any { y -> (34..560).any { x -> b.getPixel(x,y)!=-1 } })
+                        b.recycle()
+                    } }
+                    pdf.pageCount
+                }
+            } finally { file.delete() }
+        }
+        assertEquals(2,checkPdf(List(3) { chart }))
+        val tall=chart.copy(series=List(8) { s.copy(name="Lange Bezeichnung ".repeat(6)+it) },
+            track=DoseTrack("Beispiel","mg",d,d.plusDays(2),mapOf(d to 4.0)))
+        assertEquals(2,checkPdf(listOf(tall,tall)))
+        assertTrue(checkPdf(listOf(chart),listOf(Entry(type=T.NOTE,at=a,note="Text\n".repeat(90))),false)>=4)
+    }
+}

@@ -93,7 +93,8 @@ internal object AnalysisPdf {
         require(charts.isNotEmpty())
         val blocks=charts.map { block(it,stats) }
         require(blocks.all { it.minimum<=HEIGHT }) { "Zu viele Beschriftungen für A4. Bitte weniger Reihen wählen." }
-        return PdfDocument().use { doc ->
+        val doc=PdfDocument()
+        return try {
             var number=0
             fun page(heading:String,draw:(Canvas)->Unit) {
                 val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,++number).create())
@@ -139,7 +140,7 @@ internal object AnalysisPdf {
                 }
             }
             ByteArrayOutputStream().use { doc.writeTo(it); it.toByteArray() }
-        }
+        } finally { doc.close() }
     }
     private fun drawBlock(g:Canvas,b:Block,top:Float,height:Float) {
         var y=top

@@ -47,18 +47,22 @@ class AnalysisTest {
             val file=File.createTempFile("a4-", ".pdf",InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
             try {
                 file.writeBytes(AnalysisPdf.render(plots,d,d.plusDays(8),stats,notes))
-                return PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
-                    repeat(pdf.pageCount) { i -> pdf.openPage(i).use { page ->
-                        assertEquals(595,page.width)
-                        assertEquals(842,page.height)
-                        val b=Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888)
-                        page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                        for(y in 0 until 842) for(x in listOf(10,584)) assertEquals(-1,b.getPixel(x,y))
-                        assertTrue((80..780).any { y -> (34..560).any { x -> b.getPixel(x,y)!=-1 } })
-                        b.recycle()
-                    } }
+                val pdf=PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY))
+                return try {
+                    repeat(pdf.pageCount) { i ->
+                        val page=pdf.openPage(i)
+                        try {
+                            assertEquals(595,page.width)
+                            assertEquals(842,page.height)
+                            val b=Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888)
+                            page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            for(y in 0 until 842) for(x in listOf(10,584)) assertEquals(-1,b.getPixel(x,y))
+                            assertTrue((80..780).any { y -> (34..560).any { x -> b.getPixel(x,y)!=-1 } })
+                            b.recycle()
+                        } finally { page.close() }
+                    }
                     pdf.pageCount
-                }
+                } finally { pdf.close() }
             } finally { file.delete() }
         }
         assertEquals(2,checkPdf(List(3) { chart }))

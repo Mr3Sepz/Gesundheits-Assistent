@@ -27,7 +27,7 @@ internal data class PrintChart(
 internal val LocalCharts=staticCompositionLocalOf<MutableMap<Any,PrintChart>?> { null }
 internal val LocalAnalysis=staticCompositionLocalOf<AppState?> { null }
 
-// Keep only plots currently composed, including their own zoom windows.
+// Nur aktuell dargestellte Diagramme mit ihrem jeweiligen Zoom übernehmen.
 @Composable
 internal fun RegisterChart(chart:PrintChart) {
     val registry=LocalCharts.current ?: return

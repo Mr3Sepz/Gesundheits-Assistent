@@ -217,4 +217,13 @@ class ChartGestureTest {
         rule.onAllNodesWithText("Voreinstellung").assertCountEquals(2)
         rule.onNodeWithContentDescription("Schlafdauer (h). Y",substring=true).performScrollTo().assertIsDisplayed()
     }
+    @Test fun cancelSingleEventDeletion() {
+        val key="2040-03-08T03:01:02"
+        val e=Entry(type=T.WEAR,at=LocalDateTime.of(2040,3,8,0,0),v1=1.0,attrs=mapOf(key to "Test\nDetail"))
+        rule.setContent { AppTheme(Config()) { WearNight(e) } }
+        rule.onNodeWithContentDescription("Ereignis löschen · $key").performScrollTo().performClick()
+        rule.onNodeWithText("03:01:02",substring=true).assertExists()
+        rule.onNodeWithText("Abbrechen").performClick()
+        rule.onNodeWithText("Alarmnahe O₂-Ereignisse · 1").assertExists()
+    }
 }

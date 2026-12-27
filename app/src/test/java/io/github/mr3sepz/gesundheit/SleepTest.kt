@@ -56,4 +56,15 @@ class SleepTest {
         assertEquals(7.875,summary.stat(T.SLEEP)!!.mean,0.001)
         assertTrue(Summary.compare(summary,null){0}.any { it.second.any { row -> row.label==Sleep.WARNING } })
     }
+    @Test fun changingWakeTimeMovesReadingsWithoutDuplicates() {
+        val raw=listOf(1,2,6,7,8,9).map { bp(d.atTime(it,15),100.0+it) }
+        val before=Pressure.averages(raw+Sleep.preset(d,r),r)
+        val later=Sleep.make(d,LocalTime.of(23,0),LocalTime.of(8,0),Sleep.MANUAL)
+        val after=Pressure.averages(raw+later,r)
+        assertEquals("3",before.single { it.type==T.PRESS_NIGHT }.attrs["n"])
+        assertEquals("4",after.single { it.type==T.PRESS_NIGHT }.attrs["n"])
+        assertEquals("2",after.single { it.type==T.PRESS_DAY }.attrs["n"])
+        assertEquals(6,after.sumOf { it.attrs.getValue("n").toInt() })
+        assertEquals(2,Sleep.missing(raw+bp(d.plusDays(3).atTime(10,0),110.0),emptyList(),r).size)
+    }
 }

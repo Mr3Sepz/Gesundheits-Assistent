@@ -76,6 +76,14 @@ object Store {
             val day=e.at.toLocalDate()
             listOf(day.minusDays(1),day,day.plusDays(1))
         }.toSet()
+        val sleepRows=save.filter { it.type==T.SLEEP }
+        if(sleepRows.isNotEmpty()) {
+            val current=Sleep.index(cur.entries)
+            require(Sleep.index(sleepRows).size==sleepRows.size && sleepRows.all { row ->
+                val prior=current[row.at.toLocalDate()]
+                if(row.id==0L) prior==null else prior?.id==row.id
+            }) { "Die Schlafzeit wurde zwischenzeitlich geändert. Bitte öffne den Eintrag erneut." }
+        }
         val extras=if(touched.isEmpty()) emptyList() else Sleep.missing(save,cur.entries+save,r)
         val d = db.writableDatabase; val saved = ArrayList<Entry>(); var next: List<Entry> = cur.entries
         d.beginTransaction()

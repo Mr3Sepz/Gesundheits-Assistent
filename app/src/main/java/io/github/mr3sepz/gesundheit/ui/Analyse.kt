@@ -71,13 +71,13 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 DoseTrack("Schlafdauer","h",start,to,nights.mapValues { it.value.v1!! },sleep=nights)
             } else if(selection==alcoholKey) {
                 // Auch der am Vortag beginnende Alkoholbalken kann in die gewählte Messnacht reichen.
-                val first=if(from==LocalDate.MIN) start else start.minusDays(1)
+                val first=start.minusDays(1)
                 val values=s.entries.filter { it.type==T.ALCOHOL && it.at.toLocalDate() in first..to && it.v1!=null }
                     .sortedBy { it.at }.associate { it.at.toLocalDate() to it.v1!! }
                 DoseTrack("Alkohol","g",first,to,values,true)
             } else if(wear) {
                 val last=to
-                val nightEnd=if(selection==wearEventKey) to.plusDays(1) else last
+                val nightEnd=if(selection==wearEventKey && T.SLEEP !in chosen && T.ALCOHOL !in chosen) to.plusDays(1) else last
                 val nights=s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..nightEnd }
                 val values=nights.mapNotNull { e -> e.v1?.let { e.at.toLocalDate() to it } }.toMap()
                 // Für eine Einzelmessung nach Mittag liegt das Ereignis in der Nacht des folgenden Morgens.

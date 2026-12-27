@@ -13,7 +13,7 @@ data class BpRules(
     val delay:Int=10, val early:Int=5,
 ) {
     fun isNight(t: LocalTime) = if (dayStart < nightStart) t < dayStart || t >= nightStart else t >= nightStart && t < dayStart
-    /** Kalendertag, zu dem eine Messung zählt: von Tagesbeginn bis Tagesbeginn. Die Nacht gehört zum Tag davor. */
+    /** Kalendertag, zu dem eine Messung zählt: von Tagesbeginn bis Tagesbeginn. Nur für das Tagesprofil mit anschließender Nacht. Nachtmittel nutzen das Aufwachdatum. */
     fun bucket(at: LocalDateTime): LocalDate = if (at.toLocalTime() < dayStart) at.toLocalDate().minusDays(1) else at.toLocalDate()
     val nightHours: Double get() { val m = (dayStart.toSecondOfDay() - nightStart.toSecondOfDay()).let { if (it <= 0) it + 86400 else it }; return m / 3600.0 }
 }

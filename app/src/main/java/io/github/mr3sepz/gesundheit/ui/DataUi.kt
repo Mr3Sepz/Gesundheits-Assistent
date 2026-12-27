@@ -119,11 +119,12 @@ fun ImportPage(s: AppState) {
         if(pair==null || pair.first==pair.second || pair== (s.config.rules.nightStart to s.config.rules.dayStart)) item
         else Sleep.make(day,pair.first,pair.second,Sleep.MANUAL)
     }
-    val calc=remember(r,s.entries,windows,s.config.rules) {
+    val calc=remember(r,s.entries,missing,s.config.rules) {
         if(r==null || r.entries.none { it.type in T.PRESSURES }) emptyList() else {
             val days=r.entries.filter { it.type in T.PRESSURES }.map { it.at.toLocalDate() }.toSet()
-            Pressure.averages(s.entries+r.entries+windows,s.config.rules,days+days.map { it.plusDays(1) }+days.map { it.minusDays(1) })
-                .filter { avg -> s.entries.none { it.calculated && it.type==avg.type && it.at==avg.at && it.v1==avg.v1 && it.v2==avg.v2 } }
+            val previous=s.entries.filter { it.calculated && it.type in T.PRESSURES }.associateBy { it.type to it.at }
+            Pressure.averages(s.entries+r.entries+missing,s.config.rules,days+days.map { it.plusDays(1) }+days.map { it.minusDays(1) })
+                .filter { avg -> previous[avg.type to avg.at]?.copy(id=0L)!=avg }
         }
     }
     fun accept(extra:List<Entry>) {
@@ -133,7 +134,9 @@ fun ImportPage(s: AppState) {
             try {
                 if(remember_) Store.configNow { c -> c.copy(profiles=c.profiles.filter { it.name!=p.name } + p) }
                 Store.importAll(r.entries+extra)
-                done="${r.entries.size} Werte importiert." + if(extra.isEmpty()) "" else " ${extra.size} Schlafzeiten ergänzt."
+                done="${r.entries.size} Werte importiert." +
+                    (if(extra.isEmpty()) "" else " ${extra.size} Schlafzeiten ergänzt.") +
+                    (if(r.duplicates>0) " ${r.duplicates} waren schon vorhanden." else "")
                 table=null
             } catch(x:Exception) { err="Import fehlgeschlagen: ${x.message}" }
             finally { busy=false }

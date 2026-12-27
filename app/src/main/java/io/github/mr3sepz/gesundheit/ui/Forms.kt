@@ -72,7 +72,7 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
         else if (m.hint.isNotEmpty()) Small(m.hint)
         if (avg || type==T.ALCOHOL) DateField("Tag", at.toLocalDate(), { at = if(type==T.ALCOHOL) AlcoholDay.start(it) else it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
         if (type == T.ALCOHOL) Small("Zeitraum: 12 Uhr dieses Tages bis 12 Uhr am Folgetag.")
-        if (type == T.PRESS_NIGHT) Small("Gemeint ist der Tag, an dessen Abend die Nacht beginnt.")
+        if (type == T.PRESS_NIGHT) Small("Gemeint ist das Aufwachdatum, auch bei Schlafbeginn nach Mitternacht.")
         if (duplicate) {
             val existing=s.entries.first { it.type==type && it.at.toLocalDate()==at.toLocalDate() && it.id!=e?.id }
             TextButton({ nav.back(); nav.edit(existing) }) { Text("Tageswert ${fmtShort(existing.v1 ?: 0.0)} g bearbeiten") }

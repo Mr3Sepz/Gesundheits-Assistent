@@ -36,7 +36,13 @@ object WearO2 {
     }
 
     /** Eine Zeile pro Nacht. Nur Ereignisdetails, keine Dateinamen oder Messreihen speichern. */
-    fun read(t:Table):List<Entry> {
+    fun read(t:Table):List<Entry> = scan(t).first
+    fun remove(e:Entry,key:String):Entry {
+        val remaining=e.attrs-key
+        return e.copy(attrs=remaining,v1=remaining.size.toDouble())
+    }
+    fun scan(t:Table):Pair<List<Entry>,Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>> {
+        val bounds=mutableMapOf<LocalDate,Pair<LocalDateTime,LocalDateTime>>()
         require(matches(t)) { "Unbekannte WearO2-Spalten" }
         val hasReminders=t.headers.map { it.trim() }==appleHeader
         val nights=sortedMapOf<LocalDate,MutableMap<String,String>>()
@@ -53,6 +59,8 @@ object WearO2 {
                 if(x.time!=it.plusSeconds(4)) flush()
             }
             previous=x.time
+            val day=night(x.time)
+            bounds[day]=(bounds[day]?.first ?: x.time) to x.time
             if(x.o==null || x.pulse==null) flush() else {
                 nights.getOrPut(night(x.time)) { sortedMapOf() }
                 segment.add(x)
@@ -62,7 +70,7 @@ object WearO2 {
         require(nights.isNotEmpty()) { "Keine gültigen WearO2-Messungen gefunden." }
         return nights.map { (date,details) ->
             Entry(type=T.WEAR,at=date.atStartOfDay(),v1=details.size.toDouble(),attrs=details,source="WearO2")
-        }
+        } to bounds
     }
 
     private fun detect(rows:List<Sample>, hasReminders:Boolean, emit:(LocalDateTime,String)->Unit) {

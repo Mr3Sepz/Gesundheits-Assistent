@@ -28,7 +28,7 @@ fun NewEntry(s: AppState) {
         Panel("Medikamente") { row("Medikament genommen", "Einzelne Einnahme eintragen", Icons.Default.Medication, Screen.Edit(T.MED)); row("Medikamentenplan", "Einnahmezeiträume und optionale Erinnerungen", Icons.Default.Alarm, Screen.Plans) }
         Panel("Impfungen") { row("Impfung eintragen", "Impfstoff, Charge und nächster Termin", Icons.Default.Vaccines, Screen.Shot()); row("Impfübersicht", "Schutz, Termine und STIKO-Empfehlungen", Icons.Default.VerifiedUser, Screen.Vaccines) }
         Panel("Körper") { metric(T.CAC, Icons.Default.Favorite); metric(T.WEIGHT, Icons.Default.MonitorWeight); metric(T.WAIST, Icons.Default.Straighten); metric(T.HEIGHT, Icons.Default.Height); metric(T.TEMP, Icons.Default.Thermostat); metric(T.FAT, Icons.Default.Percent); metric(T.WATER, Icons.Default.Percent) }
-        Panel("Alltag") { metric(T.ALCOHOL, Icons.Default.LocalBar); metric(T.PHYSACT, Icons.Default.DirectionsRun2); metric(T.SMOK, Icons.Default.SmokingRooms); if (s.config.stool) { metric(T.STOOL, Icons.Default.Wc); metric(T.URINE, Icons.Default.Wc) }; metric(T.NOTE, Icons.Default.EditNote) }
+        Panel("Alltag") { metric(T.SLEEP,Icons.Default.DarkMode); metric(T.ALCOHOL, Icons.Default.LocalBar); metric(T.PHYSACT, Icons.Default.DirectionsRun2); metric(T.SMOK, Icons.Default.SmokingRooms); if (s.config.stool) { metric(T.STOOL, Icons.Default.Wc); metric(T.URINE, Icons.Default.Wc) }; metric(T.NOTE, Icons.Default.EditNote) }
         Panel("Eigene Felder") { Catalog.custom.forEach { metric(it.id, Icons.Default.Tune) }; NavRow("Eigenes Feld anlegen", "Beliebiger Wert mit eigener Einheit", Icons.Default.Add) { nav.back(); nav.go(Screen.Customs) } }
     }
 }
@@ -42,7 +42,8 @@ private fun check(m: Metric, u: MUnit, t: String): Pair<Double?, String?> { val 
 
 @Composable
 fun EntryForm(s: AppState, type: String, e: Entry?) {
-    if(type==T.WEAR && e!=null) { WearNight(e); return }
+    if(type==T.SLEEP) { SleepForm(s,e); return }
+    if(type==T.WEAR && e!=null) { WearNight(s.entries.firstOrNull { it.id==e.id } ?: e); return }
     val nav = LocalNav.current; val m = Catalog.get(type) ?: run { UnknownEntry(e); return }; var tried by remember { mutableStateOf(false) }; var del by remember { mutableStateOf(false) }
     val refs = remember { mutableStateMapOf<String,LabRange>() }
     val now = remember { LocalDateTime.now().withSecond(0).withNano(0) }; val avg = m.kind == Kind.PRESSURE && type != T.PRESS
@@ -71,7 +72,7 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
         else if (m.hint.isNotEmpty()) Small(m.hint)
         if (avg || type==T.ALCOHOL) DateField("Tag", at.toLocalDate(), { at = if(type==T.ALCOHOL) AlcoholDay.start(it) else it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
         if (type == T.ALCOHOL) Small("Zeitraum: 12 Uhr dieses Tages bis 12 Uhr am Folgetag.")
-        if (type == T.PRESS_NIGHT) Small("Gemeint ist der Tag, an dessen Abend die Nacht beginnt.")
+        if (type == T.PRESS_NIGHT) Small("Gemeint ist das Aufwachdatum, auch bei Schlafbeginn nach Mitternacht.")
         if (duplicate) {
             val existing=s.entries.first { it.type==type && it.at.toLocalDate()==at.toLocalDate() && it.id!=e?.id }
             TextButton({ nav.back(); nav.edit(existing) }) { Text("Tageswert ${fmtShort(existing.v1 ?: 0.0)} g bearbeiten") }
@@ -364,12 +365,19 @@ private fun RangeButton(c: Config, m: Metric, u: MUnit, at: LocalDateTime, old: 
 internal fun WearNight(e:Entry) {
     val nav=LocalNav.current
     var deleting by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf<String?>(null) }
+    remove?.let { key ->
+        Confirm("Ereignis löschen?", "O₂-Ereignis vom "+LocalDateTime.parse(key).format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss"))+" wirklich löschen?", "Löschen", {remove=null}) {
+            Store.removeEvent(e.id,key); remove=null
+        }
+    }
     Page("WearO2 · "+e.at.format(dDate),nav::back) {
         Text("Alarmnahe O₂-Ereignisse · "+e.attrs.size,style=MaterialTheme.typography.titleLarge)
         if(e.attrs.isEmpty()) Small("In dieser Messnacht erfüllte kein Ereignis beide Kriterien.")
-        e.attrs.toSortedMap().values.forEachIndexed { index,detail ->
+        e.attrs.toSortedMap().entries.forEachIndexed { index,(key,detail) ->
             Panel("${index+1}. "+detail.substringBefore('\n')) {
                 Text(detail.substringAfter('\n'))
+                IconButton({remove=key}) { Icon(Icons.Default.Delete,"Ereignis löschen · $key") }
             }
         }
         Small("Das Alarmniveau beschreibt einen Schwellenwert. Die Alarmangaben stammen aus den Erinnerungsspalten der Datei.")
@@ -377,5 +385,37 @@ internal fun WearNight(e:Entry) {
     }
     if(deleting) Confirm("Nacht löschen?","Die Nacht und alle zugehörigen Ereignisdetails werden gelöscht.","Löschen",{ deleting=false }) {
         Store.delete(setOf(e.id)); nav.back()
+    }
+}
+
+@Composable
+internal fun SleepFields(day:LocalDate,a:LocalTime,b:LocalTime,change:(LocalTime,LocalTime)->Unit) {
+    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        TimeField("Beginn",a,{change(it,b)},Modifier.weight(1f))
+        TimeField("Ende",b,{change(a,it)},Modifier.weight(1f))
+    }
+    if(a==b) Text("Beginn und Ende müssen verschieden sein.",color=MaterialTheme.colorScheme.error)
+    else {
+        val item=Sleep.make(day,a,b,Sleep.MANUAL)
+        Small("Beginn am "+Sleep.begin(item).format(dDate)+" · "+fmt(item.v1!!,2)+" h")
+    }
+}
+
+@Composable
+private fun SleepForm(s:AppState,e:Entry?) {
+    val nav=LocalNav.current
+    var day by remember { mutableStateOf(e?.at?.toLocalDate() ?: LocalDate.now()) }
+    val old=s.entries.firstOrNull { it.type==T.SLEEP && it.at.toLocalDate()==day }
+    var a by remember(day) { mutableStateOf(old?.let { Sleep.begin(it).toLocalTime() } ?: s.config.rules.nightStart) }
+    var b by remember(day) { mutableStateOf(old?.let { Sleep.end(it).toLocalTime() } ?: s.config.rules.dayStart) }
+    Page("Schlafzeit",nav::back) {
+        if(e==null) DateField("Aufwachdatum",day,{day=it})
+        else Text("Aufwachdatum · "+day.format(dDate))
+        if(old!=null) Small("Bisher · "+Sleep.detail(old))
+        SleepFields(day,a,b) { start,end -> a=start;b=end }
+        Small("Speichern übernimmt die Zeiten als manuelle Eingabe und aktualisiert die Blutdruckmittelwerte.")
+        Btn(if(old==null) "Speichern" else "Schlafzeit aktualisieren",{
+            Store.save(Sleep.make(day,a,b,Sleep.MANUAL,old)); nav.back()
+        },primary=true,enabled=a!=b && day<=LocalDate.now())
     }
 }

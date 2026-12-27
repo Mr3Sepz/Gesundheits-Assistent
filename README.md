@@ -92,7 +92,7 @@ Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben g
 
 ### WearO2 ab Version 1.7
 
-Unter „Import von Geräten“ die originale WearO2-CSV wählen. Nach der Vorschau speichert die App je Nacht nur die Anzahl und die Details qualifizierter Ereignisse. Eine Nacht läuft von 12 Uhr bis vor 12 Uhr des Folgetags und trägt das Datum des Morgens. Uhrzeiten bleiben lokal. Beim erneuten Import werden Ereignisse mit identischer Startzeit derselben Nacht zusammengeführt. Tagebuch und ZIP-Sicherung enthalten keine WearO2-Rohmessreihe.
+Unter „Import von Geräten“ die originale WearO2-CSV wählen. Nach der Vorschau speichert die App je Nacht nur die Anzahl und die Details qualifizierter Ereignisse. Eine Nacht läuft von 12 Uhr bis vor 12 Uhr des Folgetags und trägt das Datum des Morgens. Uhrzeiten bleiben lokal. Ab 1.9.0 ersetzt der bestätigte erneute Import die Messnacht vollständig. Tagebuch und ZIP-Sicherung enthalten keine WearO2-Rohmessreihe.
 
 Die experimentelle Auswertung benötigt 15 fortlaufende Messpaare im Viersekundentakt für die Referenzmediane. Fehlende Sauerstoff- oder Pulswerte und Zeitlücken trennen Abschnitte. Ohne belegte Erholung wird kein abgeschlossenes Ereignis gezählt. Der Puls kann noch bis einschließlich 20 Sekunden danach reagieren. Die Erinnerungsspalten werden separat für Beginn bis Ende ausgewertet. Die Kriterien stehen unter ⓘ in der WearO2-Auswertung und dienen keiner Diagnose.
 
@@ -100,7 +100,7 @@ Die experimentelle Auswertung benötigt 15 fortlaufende Messpaare im Viersekunde
 
 - WearO2 bietet wahlweise die Anzahl je Messnacht oder sekundengenaue, unverbundene Markierungen der Ereignisstarts an. Bereits gespeicherte Ereignisdetails der Version 1.7 werden direkt verwendet; keine Datenbankmigration nötig.
 - Die zweite Y-Achse kann WearO2-Nachtsummen oder Einzelereignisse darstellen. In der WearO2-Auswertung lassen sich Alkohol oder Medikamentendosis ergänzen. Beide Diagramme nutzen dieselbe Zeitachse. Einzelereignisse erlauben auch einen minutengenauen Zoom; Antippen zeigt die Sekunden.
-- Beim erneuten WearO2-Import stehen Ergänzen und vollständiges Ersetzen der betroffenen Nächte zur Wahl. Beim Ersetzen nur vollständige Nachtdateien verwenden: Auch eine neue Nacht ohne qualifiziertes Ereignis ersetzt den alten Zähler und seine Details. Andere Nächte bleiben unverändert. Keine Rohdaten werden gespeichert.
+- Bis einschließlich 1.8.3 standen Ergänzen und vollständiges Ersetzen zur Wahl. Beim Ersetzen nur vollständige Nachtdateien verwenden: Auch eine neue Nacht ohne qualifiziertes Ereignis ersetzt den alten Zähler und seine Details. Andere Nächte bleiben unverändert. Keine Rohdaten werden gespeichert.
 - Beim Blutdruckimport werden identische Messungen (Zeit auf Minuten genau, systolischer und diastolischer Wert, Puls) übersprungen; abweichende Werte zur gleichen Minute bleiben separate Messungen. Die Vorschau der automatisch berechneten Durchschnitte berücksichtigt nun auch bereits vorhandene Messungen. Manuelle Durchschnitte behalten Vorrang.
 - Alkohol-Tagesmengen werden in beiden Diagrammen als Balken von 12 Uhr des gewählten Tages bis 12 Uhr des Folgetags dargestellt. Vorhandene Tagesdaten behalten ihr Datum; neue manuelle Einträge werden auf 12 Uhr gesetzt. Fehlende Angaben ergeben eine Lücke, ausdrücklich eingetragene 0 g eine Nulllinie. Die Menge ist eine Tagessumme, keine zeitaufgelöste Trinkmenge.
 
@@ -117,3 +117,15 @@ Die Android-Datei enthält keine O₂- und Pulsalarmspalten. Die Ereignisdetails
 Die voreingestellte HoloTC-Skala für Erwachsene ist eine persönliche Anzeigevorgabe in pmol/l. Unter 35 rot, 35–50 gelb (?), über 50 bis einschließlich 151 grün, über 151 lila. Keine allgemeingültigen klinischen Schwellen. Individuelle Laborgrenzen haben Vorrang. Alte HoloTC-Einträge ohne gültigen Bereich erhalten beim Laden eine Anzeige-Referenz. Keine automatische Umklassifizierung der Messart.
 
 Die Linie verbindet gemessenes Gesamt-B12 (rot) und grobe Schätzungen aus HoloTC × 4 (blau) chronologisch in pmol/l. Das grüne Band zeigt die Gesamt-B12-Referenz. Schätzpunkte dienen nur der visuellen Orientierung. Die Annahme eines festen Anteils von 25 % ist individuell unsicher, siehe [BOND Vitamin B-12 Review](https://doi.org/10.1093/jn/nxy201). Die Bewertung der HoloTC-Werte verwendet ausschließlich die Originalwerte.
+
+### Schlafzeiten ab 1.9.0
+
+- Einzelne O₂-Ereignisse im Tagebuch löschen. Eine erneute Übernahme derselben Messnacht nach Bestätigung ersetzt die Ereignisse vollständig.
+- Schlafzeiten unter Alltag bearbeiten. WearO2 schätzt Beginn und Ende aus der Aufzeichnung, anfangs mit +10 und −5 Minuten. Die Korrekturen sind einstellbar. Manuelle Zeiten haben Vorrang.
+- Blutdruckimport mit Abfrage für fehlende Nächte. Zeitänderungen aktualisieren automatisch berechnete Mittelwerte. Für vorhandene Blutdruck- und WearO2-Daten ohne Schlafzeiten wird beim Update die gespeicherte Voreinstellung ergänzt.
+- Schlafdauer als Balkendiagramm auf beiden Achsen. Mint für Voreinstellung, Hellblau für Oxymeter, Mittelblau für manuelle Eingabe. Alle Quellen zählen im Durchschnitt.
+- Vor der Aktualisierung empfiehlt sich eine ZIP-Sicherung. Die Tragedauer liefert eine Schätzung, keine direkte Schlafmessung.
+
+Schlafbalken reichen vom Mittag des Vortags bis Mittag am Aufwachdatum. Ihre Höhe ist die Schlafdauer. Beginn und Ende stehen in den Details. Die Statistik enthält auch die vorbelegten Zeiten und weist darauf hin. Ein Schlafzeitraum pro Aufwachdatum, lokale Uhrzeit ohne Zeitzonenwechsel. Lücken innerhalb der Aufzeichnung werden überbrückt. Liefert eine Datei nach Korrektur keine positive Dauer mit passendem Aufwachdatum, bleibt die bisherige Schlafzeit oder die Voreinstellung bestehen.
+
+Das Nachtmittel trägt das Aufwachdatum, der Tag reicht vom Aufwachen bis zum nächsten Schlafbeginn. Für das 24-Stunden-Profil bleiben Tag und nachfolgende Nacht zusammen. Manuelle und vom Gerät gelieferte Durchschnittswerte behalten ihre Zuordnung. Vorhandene gespeicherte Einstellungen bleiben unverändert. Ohne gespeicherte Zeiten gilt 23–07 Uhr. Die ursprünglichen Aufzeichnungsgrenzen werden für spätere Korrekturen gespeichert.

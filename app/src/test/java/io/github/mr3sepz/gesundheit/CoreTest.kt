@@ -48,7 +48,7 @@ class CoreTest {
         val t = TableReader.read(watch.toByteArray()); val e = Importer.run(t, Importer.suggest(t)).entries
         val a = Pressure.averages(e, BpRules()).associateBy { it.type }
         assertEquals(125.0, a[T.PRESS_DAY]!!.v1!!, 1e-9); assertEquals(105.0, a[T.PRESS_NIGHT]!!.v1!!, 1e-9); assertEquals(115.0, a[T.PRESS_24H]!!.v1!!, 1e-9)
-        assertTrue(a.values.all { it.at.toLocalDate() == LocalDate.of(2030, 1, 1) && it.calculated && it.attrs["full"] == "0" })
+        assertTrue(a.values.all { it.at.toLocalDate() == LocalDate.of(2030, 1, if(it.type==T.PRESS_NIGHT) 2 else 1) && it.calculated && it.attrs["full"] == "0" })
         // zeitgewichtet: 16 h Tag, 8 h Nacht
         assertEquals(125 * 2 / 3.0 + 105 / 3.0, Pressure.averages(e, BpRules(weighted24h = true)).first { it.type == T.PRESS_24H }.v1!!, 1e-9)
         // markierte Messung ausgeschlossen: nur noch ein Nachtwert, also kein Nacht- und kein 24-h-Wert

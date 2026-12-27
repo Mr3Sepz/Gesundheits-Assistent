@@ -29,6 +29,7 @@ object T {
     const val LPA_NMOL = "LPA_NMOL"; const val LPA_MG = "LPA_MG"; const val APOB = "APOB"
     const val HSCRP = "HSCRP"
     const val CAC = "CAC"
+    const val SLEEP = "SLEEP_WINDOW"
     const val WEAR = "WEARO2_NIGHT"
     const val ALCOHOL = "ALCOHOL"
     const val EGFR = "EGFR"

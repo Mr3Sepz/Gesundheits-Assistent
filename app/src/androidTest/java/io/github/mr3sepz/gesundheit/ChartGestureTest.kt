@@ -202,4 +202,28 @@ class ChartGestureTest {
         rule.onNodeWithContentDescription("Diagramm.",substring=true).assertExists()
         rule.onNodeWithContentDescription("O₂-Einzelereignisse",substring=true).performScrollTo().assertIsDisplayed()
     }
+    @Test fun sleepOnBothAxes() {
+        val day=java.time.LocalDate.of(2040,3,7)
+        val night=Sleep.preset(day,Config().rules)
+        val nights=mapOf(day to night)
+        val track=DoseTrack("Schlafdauer","h",day,day,mapOf(day to 8.0),sleep=nights)
+        val bars=Series("Schlafdauer",Color.Blue,listOf(track.start(day) to 8.0),style=PlotStyle.DAY_BAR,sleep=nights)
+        rule.setContent { AppTheme(Config()) {
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
+                LineChart(listOf(bars),emptyList(),"h",false)
+                LineChart(listOf(Series("Test",Color.Red,listOf(day.atStartOfDay() to 110.0))),emptyList(),"mmHg",false,track=track)
+            }
+        } }
+        rule.onAllNodesWithText("Voreinstellung").assertCountEquals(2)
+        rule.onNodeWithContentDescription("Schlafdauer (h). Y",substring=true).performScrollTo().assertIsDisplayed()
+    }
+    @Test fun cancelSingleEventDeletion() {
+        val key="2040-03-08T03:01:02"
+        val e=Entry(type=T.WEAR,at=LocalDateTime.of(2040,3,8,0,0),v1=1.0,attrs=mapOf(key to "Test\nDetail"))
+        rule.setContent { AppTheme(Config()) { WearNight(e) } }
+        rule.onNodeWithContentDescription("Ereignis löschen · $key").performScrollTo().performClick()
+        rule.onNodeWithText("03:01:02",substring=true).assertExists()
+        rule.onNodeWithText("Abbrechen").performClick()
+        rule.onNodeWithText("Alarmnahe O₂-Ereignisse · 1").assertExists()
+    }
 }

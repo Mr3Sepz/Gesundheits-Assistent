@@ -1,5 +1,6 @@
 package io.github.mr3sepz.gesundheit.ui
 
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -34,6 +35,21 @@ fun SettingsPage(s: AppState) {
             Toggle("Messungen mit Gerätehinweis auslassen", c.rules.skipFlagged, "Zum Beispiel, wenn die Uhr „bewegt, möglicherweise ungenau“ meldet. Die Messung selbst bleibt im Tagebuch.") { x -> set { it.copy(rules = it.rules.copy(skipFlagged = x)) } }
             Toggle("24-Stunden-Wert nach Zeit gewichten", c.rules.weighted24h, "Sinnvoll, wenn tagsüber viel öfter gemessen wird als nachts. Aus: einfacher Durchschnitt aller Messungen.") { x -> set { it.copy(rules = it.rules.copy(weighted24h = x)) } }
             Small("Änderungen berechnen alle vorhandenen Durchschnitte neu.") }
+        Panel("Oxymeter") {
+            val scope=rememberCoroutineScope()
+            var status by remember { mutableStateOf("") }
+            var busy by remember { mutableStateOf(false) }
+            Small("Nur gespeicherte Messabschnitte werden neu bewertet. Manuelle Bewertungen bleiben erhalten. Für alte Nächte ohne Messabschnitte ist ein erneuter CSV-Import nötig.")
+            Btn("O₂-Ereignisse neu bewerten",{
+                busy=true
+                scope.launch {
+                    try { status="Neu bewertet · "+Store.reassessWear()+" Nächte mit Messabschnitten" }
+                    catch(e:Exception) { status="Neubewertung fehlgeschlagen · "+e.message }
+                    finally { busy=false }
+                }
+            },enabled=!busy)
+            if(status.isNotBlank()) Small(status)
+        }
         Panel("Medikamente") {
             Small("Uhrzeiten für das Einnahmeschema")
             Med.periods.forEachIndexed { i, label ->

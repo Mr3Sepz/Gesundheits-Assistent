@@ -220,7 +220,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 track.wear -> "O₂-Ereignisse/Nacht"
                 else -> "Tagesdosis laut Plan · ${track.name} (${track.unit})"
             }
-            Text(trackLabel,color=green,style=MaterialTheme.typography.titleSmall)
+            Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=green,style=MaterialTheme.typography.titleSmall)
             if(track.sleep!=null) SleepLegend()
             selectedEvent?.let { Small("O₂-Ereignis · "+it.format(eventStamp)) }
             selectedDay?.let { d ->

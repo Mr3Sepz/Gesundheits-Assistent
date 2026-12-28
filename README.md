@@ -90,11 +90,17 @@ Für aktuelle Auswertungen bis heute erweitert die App je Quelle das Zeitfenster
 
 Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben getrennt. Automatisch abgeleitete Mittel und einzelne Nachtmessungen zählen nicht erneut. Die Fenster und die Zehn-Tage-Regel sind Auswahlhilfen der App. Die Verwendung von Heimmessungen ist keine validierte Umrechnung in Praxiswerte.
 
-### WearO2 ab Version 1.7
+## WearO2 · Filter E
 
-Unter „Import von Geräten“ die originale WearO2-CSV wählen. Nach der Vorschau speichert die App je Nacht nur die Anzahl und die Details qualifizierter Ereignisse. Eine Nacht läuft von 12 Uhr bis vor 12 Uhr des Folgetags und trägt das Datum des Morgens. Uhrzeiten bleiben lokal. Ab 1.9.0 ersetzt der bestätigte erneute Import die Messnacht vollständig. Tagebuch und ZIP-Sicherung enthalten keine WearO2-Rohmessreihe.
+- Die neue Auswertung prüft Sauerstoffabfall, Dauer, zeitversetzte Pulsreaktion und Schlafzeit. Die Info-Taste erklärt die experimentelle Regel und ihre Grenzen.
+- Im Tagebuch stehen besonders auffällige, auffällige und nicht gewertete Ereignisse mit Begründung. Manuelle Bewertung und Löschen sind möglich. Beide Diagrammachsen unterstützen die Auswahl der Gruppe.
+- Die App speichert die Messabschnitte mit maximal drei Minuten Vorlauf und einer Minute Nachlauf lokal in der bestehenden Datenbank und in der ZIP-Sicherung. Eine geänderte Schlafzeit aktualisiert die Wertung. Unter Einstellungen → Oxymeter können gespeicherte Abschnitte erneut bewertet werden.
+- Frühere Nächte bleiben lesbar. Für Filter E die ursprüngliche CSV erneut importieren und das Überschreiben bestätigen. Gelöschte Ereignisse können dabei wieder erscheinen. Manuelle Schlafzeiten und manuelle Bewertungen mit gleichem Ereignisbeginn bleiben erhalten.
+- Persönliche Verlaufsbeobachtung. Die Ergebnisse können eine Schlafapnoe weder diagnostizieren noch ausschließen.
 
-Die experimentelle Auswertung benötigt 15 fortlaufende Messpaare im Viersekundentakt für die Referenzmediane. Fehlende Sauerstoff- oder Pulswerte und Zeitlücken trennen Abschnitte. Ohne belegte Erholung wird kein abgeschlossenes Ereignis gezählt. Der Puls kann noch bis einschließlich 20 Sekunden danach reagieren. Die Erinnerungsspalten werden separat für Beginn bis Ende ausgewertet. Die Kriterien stehen unter ⓘ in der WearO2-Auswertung und dienen keiner Diagnose.
+Eine Messnacht reicht lokal von Mittag bis Mittag und zählt zum Aufwachdatum. Filter E vergleicht mit dem Median der vorigen 30 Messpaare (120 s). Ein Abfall ab 2 Prozentpunkten startet den Abschnitt, die Rückkehr bis auf einen Punkt unter die Referenz beendet ihn. Für eine Wertung sind mindestens 4 Punkte Abfall, 24 s Dauer und ein Pulsanstieg von mindestens 15 % erforderlich. Pulsreferenz ist der Median der 15 Messungen von 90 bis 30 s vor Beginn. Das Pulsmaximum wird von 20 s vor bis 8 s nach dem ersten Minimum gesucht. Der vollständige Abschnitt muss in der Schlafzeit liegen. Messlücken trennen Abschnitte.
+
+Mindestens zwei von drei Merkmalen bedeuten „Besonders auffällig“ (Minimum ≤ 91 %, Dauer ≥ 40 s, Pulsanstieg ≥ 25 %). Abfälle unter 93 % bleiben auch bei fehlender Qualifikation zur Kontrolle erhalten. Eine manuelle Entscheidung bleibt bei Neubewertung bestehen, außerhalb der Schlafzeit ruht die Wertung. Neue Ereignisse außerhalb gespeicherter Ausschnitte erfordern einen Neuimport. Für beide Betriebssysteme wird dieselbe Regel verwendet.
 
 ### WearO2, Blutdruckimport und Alkohol ab Version 1.8
 

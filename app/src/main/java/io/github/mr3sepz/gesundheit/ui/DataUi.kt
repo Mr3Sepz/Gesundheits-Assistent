@@ -173,16 +173,18 @@ fun ImportPage(s: AppState) {
             Panel("WearO2 · Vorschau") {
                 items.forEach { item ->
                     val old=existing[item.at]
-                    val result=item
                     val day=item.at.toLocalDate()
                     val (first,last)=bounds.getValue(day)
                     val window=Sleep.recorded(first,last,s.config.rules,known[day])?.takeIf { it.at.toLocalDate()==day }
+                    val result=remember(item,window,old,known[day],s.config.rules) {
+                        WearO2.prepare(item,window ?: known[day] ?: Sleep.preset(day,s.config.rules),old)
+                    }
                     if(window!=null) Small(Sleep.detail(window))
                     else Small("Aufzeichnung zu kurz oder ohne passendes Aufwachdatum. Vorhandene Schlafzeit oder Voreinstellung wird verwendet.")
                     Small(item.at.format(dDate)+" · "+(old?.let { fmt(it.v1 ?: 0.0)+" → " } ?: "")+
-                        fmt(result.v1 ?: 0.0)+" alarmnahe O₂-Ereignisse")
+                        fmt(result.v1 ?: 0.0)+" gewertet · "+(result.attrs.size-result.v1!!.toInt())+" nicht gewertet")
                 }
-                Small("Gespeichert werden Ereignisse, Schlafzeit und Aufzeichnungsgrenzen. Keine Rohmessreihe.")
+                Small("Filter E · Gespeichert werden Schlafzeit, Aufzeichnungsgrenzen und Messabschnitte mit bis zu 180 s Vorlauf und 60 s Nachlauf.")
                 fun saveWear() {
                     if(busy) return
                     replaceWear=false; busy=true
@@ -196,7 +198,7 @@ fun ImportPage(s: AppState) {
                     }
                 }
                 Btn("Ins Tagebuch übernehmen",{ if(overlaps) replaceWear=true else saveWear() },primary=true,enabled=!busy)
-                if(replaceWear) Confirm("Messnacht bereits vorhanden","Wirklich importieren? Vorhandene Nächte werden vollständig überschrieben. Gelöschte Ereignisse aus der Datei werden wiederhergestellt. Manuelle Schlafzeiten bleiben erhalten.","Überschreiben",{replaceWear=false}) { saveWear() }
+                if(replaceWear) Confirm("Messnacht bereits vorhanden","Wirklich importieren? Vorhandene Nächte werden vollständig überschrieben. Gelöschte Ereignisse aus der Datei werden wiederhergestellt. Manuelle Schlafzeiten und Bewertungen zum gleichen Ereignisbeginn bleiben erhalten.","Überschreiben",{replaceWear=false}) { saveWear() }
             }
             return@Page
         }

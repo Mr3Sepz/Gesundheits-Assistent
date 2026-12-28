@@ -39,7 +39,7 @@ object WearO2 {
     fun read(t:Table):List<Entry> = scan(t).first
     fun remove(e:Entry,key:String):Entry {
         val remaining=e.attrs-key
-        return e.copy(attrs=remaining,v1=remaining.size.toDouble())
+        return counted(e,remaining)
     }
     fun scan(t:Table):Pair<List<Entry>,Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>> {
         val bounds=mutableMapOf<LocalDate,Pair<LocalDateTime,LocalDateTime>>()
@@ -69,74 +69,161 @@ object WearO2 {
         flush()
         require(nights.isNotEmpty()) { "Keine gültigen WearO2-Messungen gefunden." }
         return nights.map { (date,details) ->
-            Entry(type=T.WEAR,at=date.atStartOfDay(),v1=details.size.toDouble(),attrs=details,source="WearO2")
+            counted(Entry(type=T.WEAR,at=date.atStartOfDay(),source="WearO2 E1"),details)
         } to bounds
     }
 
-    private fun detect(rows:List<Sample>, hasReminders:Boolean, emit:(LocalDateTime,String)->Unit) {
-        // [Beginn - 60 s, Beginn) umfasst bei 4 s Abstand genau 15 Messungen.
-        var start=15
-        while(start<rows.size) {
-            val history=rows.subList(start-15,start)
-            val ref=history.map { it.o!! }.sorted()[7]
-            val first=rows[start]
-            if(first.o!!>93 && ref-first.o<2) { start++; continue }
-            var end=start+1
-            while(end<rows.size && rows[end].o!!<maxOf(94,ref-1)) end++
-            if(end==rows.size) break // keine belegte Erholung
-            val window=rows.subList(start,end+1)
-            val low=window.minBy { it.o!! }
-            val alarm=low.o!!<=91
-            val near=alarm || (start until end).any { rows[it].o!!<=93 && rows[it+1].o!!<=93 }
-            if(near) {
-                val base=history.map { it.pulse!! }.sorted()[7]
-                val peak=rows.subList(start,minOf(rows.size,end+6)).maxBy { it.pulse!! }
-                val delta=peak.pulse!!-base
-                if(100L*delta>=15L*base) {
-                    val last=rows[end]
-                    fun flag(values:List<Int?>)=when {
-                        !hasReminders -> "Nicht verfügbar"
-                        values.any { (it ?: 0)>0 } -> "Ja"
-                        values.any { it==null } -> "Unvollständig"
-                        else -> "Nein"
-                    }
-                    val details=listOf(
-                        if(alarm) "Alarmniveau" else "Fast-Alarmniveau",
-                        first.time.format(display)+" – "+last.time.format(display),
-                        "Dauer · "+ChronoUnit.SECONDS.between(first.time,last.time)+" s",
-                        "SpO₂ · $ref → ${low.o} % um ${low.time.format(display)}",
-                        "Abfall · ${ref-low.o} Prozentpunkte",
-                        "Puls · $base → ${peak.pulse}/min um ${peak.time.format(display)}",
-                        "Pulsanstieg · "+fmt(100.0*delta/base,1)+" %",
-                        "Max. Bewegung · "+(window.mapNotNull { it.motion }.maxOrNull()?.toString() ?: "–"),
-                        "O₂-Alarm laut CSV · "+flag(window.map { it.oxygenAlarm }),
-                        "Pulsalarm laut CSV · "+flag(window.map { it.pulseAlarm })
-                    )
-                    emit(first.time,details.joinToString("\n"))
-                }
-            }
-            start=end+1
+    enum class Grade(val label:String) {
+        HIGH("Besonders auffällig"), NORMAL("Auffällig"), OUT("Nicht gewertet"), OLD("Frühere Filterregel")
+    }
+    enum class Filter(val label:String) {
+        COUNTED("Alle gewerteten"), HIGH("Besonders auffällig"), NORMAL("Auffällig"), OUT("Nicht gewertet"), ALL("Alle einschließlich nicht gewerteter");
+        fun accepts(g:Grade)=when(this) {
+            COUNTED -> g!=Grade.OUT
+            ALL -> true
+            else -> name==g.name
         }
     }
 
-    /** Die Schlüssel der Ereignisdetails sind bereits seit 1.7 sekundengenaue lokale Zeitstempel. */
-    fun eventTimes(entries: List<Entry>): List<LocalDateTime> = entries.filter { it.type == T.WEAR }
-        .flatMap { e -> e.attrs.keys.mapNotNull { runCatching { LocalDateTime.parse(it) }.getOrNull() } }
+    private fun median(values:List<Int>):Double {
+        val x=values.sorted()
+        return (x[(x.size-1)/2]+x[x.size/2])/2.0
+    }
+
+    // Die vier Sekunden zwischen den Messpaaren sind in scan geprüft.
+    private fun detect(rows:List<Sample>,hasReminders:Boolean,emit:(LocalDateTime,String)->Unit) {
+        var i=0
+        while(i<rows.size) {
+            val ref=if(i>=30) median(rows.subList(i-30,i).map { it.o!! }) else null
+            val relative=ref!=null && ref-rows[i].o!!>=2
+            if(!relative && rows[i].o!!>=93) { i++; continue }
+            val recovery=if(relative) ref!!-1 else 93.0
+            var end=i+1
+            while(end<rows.size && rows[end].o!!<recovery) end++
+            val complete=end<rows.size
+            val last=minOf(end,rows.lastIndex)
+            val low=rows.subList(i,last+1).minOf { it.o!! }
+            if(low<93 || (ref!=null && ref-low>=4 && complete)) {
+                val first=maxOf(0,i-45)
+                val data=rows.subList(first,minOf(rows.size,last+16))
+                val clip=Clip(data,i-first,last-first,complete,hasReminders)
+                val value=evaluate(clip,null,null)
+                if(low<93 || grade(value)!=Grade.OUT) emit(rows[i].time,value)
+            }
+            i=end+1
+        }
+    }
+
+    // E1: Kategorie, manuelle Wahl, Beginn/Ende im Ausschnitt, Erholung, Alarmspalten.
+    // Die zweite Zeile enthält nur Messpaare des Ausschnitts, danach folgt der Anzeigetext.
+    private data class Clip(val data:List<Sample>,val start:Int,val end:Int,val complete:Boolean,val alarms:Boolean)
+    fun modern(value:String)=value.startsWith("E1|")
+    fun grade(value:String):Grade=if(!modern(value)) Grade.OLD else Grade.valueOf(value.substringAfter('|').substringBefore('|'))
+    fun manual(value:String):Grade?=if(!modern(value)) null else value.substringBefore('\n').split('|')[2].takeIf { it!="" }?.let { Grade.valueOf(it) }
+    fun detail(value:String)=if(modern(value)) value.substringAfter('\n').substringAfter('\n') else value
+
+    private fun unpack(key:String,value:String):Clip {
+        val h=value.substringBefore('\n').split('|')
+        val start=h[3].toInt()
+        val at=LocalDateTime.parse(key)
+        val rows=value.substringAfter('\n').substringBefore('\n').split(';').mapIndexed { i,line ->
+            val x=line.split(',').map { it.toIntOrNull() }
+            Sample(at.plusSeconds((i-start)*4L),x[0],x[1],x[2],x[3],x[4])
+        }
+        return Clip(rows,start,h[4].toInt(),h[5]=="1",h[6]=="1")
+    }
+
+    private fun evaluate(clip:Clip,sleep:Entry?,choice:Grade?):String {
+        val (rows,i,j,complete,alarms)=clip
+        val window=rows.subList(i,j+1)
+        val at=rows[i].time
+        val end=rows[j].time
+        val duration=(j-i)*4
+        val nadir=i+window.indices.minBy { window[it].o!! }
+        val low=rows[nadir].o!!
+        val ref=if(i>=30) median(rows.subList(i-30,i).map { it.o!! }) else null
+        // Bei 4 s Abtastung fallen -88, -84, ... -32 s in das Intervall [-90,-30].
+        val base=if(i>=22) median(rows.subList(i-22,i-7).map { it.pulse!! }) else null
+        val peak=rows.subList(maxOf(0,nadir-5),minOf(rows.size,nadir+3)).maxBy { it.pulse!! }
+        val rise=base?.let { 100*(peak.pulse!!-it)/it }
+        val reasons=mutableListOf<String>()
+        if(ref==null) reasons+="Weniger als 120 s zusammenhängender Vorlauf"
+        else if(ref-low<4) reasons+="Abfall unter 4 Prozentpunkten"
+        if(!complete) reasons+="Erholung vor Messlücke oder Aufnahmeende nicht belegt"
+        if(duration<24) reasons+="Zu kurz ($duration statt mindestens 24 s)"
+        if(base==null) reasons+="Pulsreferenz fehlt"
+        else if(100*peak.pulse!!.toDouble()<115*base) reasons+="Pulsanstieg unter 15 %"
+        val outside=sleep!=null && (at<Sleep.begin(sleep) || end>Sleep.end(sleep))
+        if(outside) reasons+="Außerhalb der Schlafzeit"
+        val score=listOf(low<=91,duration>=40,base!=null && 100*peak.pulse!!.toDouble()>=125*base).count { it }
+        val auto=when {
+            reasons.isNotEmpty() -> Grade.OUT
+            score>=2 -> Grade.HIGH
+            else -> Grade.NORMAL
+        }
+        val result=if(outside) Grade.OUT else choice ?: auto
+        fun flag(values:List<Int?>)=when {
+            !alarms -> "Nicht verfügbar"
+            values.any { (it ?: 0)>0 } -> "Ja"
+            values.any { it==null } -> "Unvollständig"
+            else -> "Nein"
+        }
+        return buildString {
+            appendLine("E1|${result.name}|${choice?.name.orEmpty()}|$i|$j|${if(complete) 1 else 0}|${if(alarms) 1 else 0}")
+            appendLine(rows.joinToString(";") { r ->
+                listOf(r.o,r.pulse,r.motion,r.oxygenAlarm,r.pulseAlarm).joinToString(",") { it?.toString().orEmpty() }
+            })
+            appendLine(at.format(display)+" – "+end.format(display)+" · $duration s")
+            appendLine("SpO₂ · "+(ref?.let { fmtShort(it)+" → " } ?: "")+"$low % um "+rows[nadir].time.format(display))
+            appendLine("Puls · "+(base?.let { fmtShort(it)+" → " } ?: "")+"${peak.pulse}/min um "+peak.time.format(display))
+            if(rise!=null) appendLine("Pulsanstieg · "+fmt(rise,1)+" %")
+            appendLine("Zusatzkriterien · $score von 3")
+            if(choice!=null) appendLine("Manuell · ${choice.label} · Automatisch · ${auto.label}")
+            if(reasons.isNotEmpty()) appendLine(reasons.joinToString("\n"))
+            appendLine("Max. Bewegung · "+(window.mapNotNull { it.motion }.maxOrNull()?.toString() ?: "–"))
+            appendLine("O₂-Alarm laut CSV · "+flag(window.map { it.oxygenAlarm }))
+            append("Pulsalarm laut CSV · "+flag(window.map { it.pulseAlarm }))
+        }
+    }
+
+    private fun counted(e:Entry,attrs:Map<String,String>)=e.copy(attrs=attrs,v1=attrs.values.count { grade(it)!=Grade.OUT }.toDouble())
+
+    fun reassess(e:Entry,sleep:Entry,key:String?=null,choice:Grade?=null):Entry {
+        if(e.attrs.values.none(::modern)) return e
+        return counted(e,e.attrs.mapValues { (k,v) ->
+            if(!modern(v)) v else evaluate(unpack(k,v),sleep,if(k==key) choice else manual(v))
+        })
+    }
+
+    fun prepare(e:Entry,sleep:Entry,prior:Entry?):Entry {
+        val updated=reassess(e,sleep)
+        return counted(updated,updated.attrs.mapValues { (k,v) ->
+            val choice=prior?.attrs?.get(k)?.let(::manual)
+            if(choice==null || !modern(v)) v else evaluate(unpack(k,v),sleep,choice)
+        })
+    }
+
+    fun select(e:Entry,filter:Filter):Entry {
+        if(e.type!=T.WEAR || filter==Filter.ALL) return e
+        val kept=e.attrs.filterValues { filter.accepts(grade(it)) }
+        if(filter==Filter.COUNTED) return e.copy(attrs=kept)
+        return e.copy(attrs=kept,v1=kept.size.toDouble())
+    }
+    fun eventTimes(entries:List<Entry>,filter:Filter=Filter.COUNTED):List<LocalDateTime> = entries.filter { it.type==T.WEAR }
+        .flatMap { e -> select(e,filter).attrs.keys.mapNotNull { runCatching { LocalDateTime.parse(it) }.getOrNull() } }
         .distinct().sorted()
 
-    /** Gleiche Nacht auch bei aufgeteilten Dateien nur einmal speichern. Beim Ersetzen nur die neu ausgewertete Nacht übernehmen. */
     fun changes(incoming:List<Entry>,existing:List<Entry>,replace:Boolean=false):List<Entry> {
         val known=existing.filter { it.type==T.WEAR }.associateBy { it.at }
         return incoming.mapNotNull { item ->
             val old=known[item.at] ?: return@mapNotNull item
-            val merged=if(replace) item.attrs else old.attrs+item.attrs.mapValues { (at,detail) ->
+            val merged=if(replace) item.attrs else old.attrs+item.attrs.mapValues { (at,value) ->
                 val prior=old.attrs[at]
-                // Android liefert keine Alarmspalten. Beim Ergänzen identischer Ereignisse
-                // dürfen bereits vorhandene Alarmangaben nicht verloren gehen.
-                if(prior!=null && detail.endsWith("O₂-Alarm laut CSV · Nicht verfügbar\nPulsalarm laut CSV · Nicht verfügbar") &&
-                    prior.substringBefore("\nO₂-Alarm laut CSV · ")==detail.substringBefore("\nO₂-Alarm laut CSV · ")) prior else detail
+                if(prior!=null && detail(value).contains("O₂-Alarm laut CSV · Nicht verfügbar") &&
+                    detail(prior).substringBefore("\nO₂-Alarm laut CSV")==detail(value).substringBefore("\nO₂-Alarm laut CSV")) prior else value
             }
-            if(merged==old.attrs && old.v1==merged.size.toDouble()) null else old.copy(attrs=merged,v1=merged.size.toDouble())
+            val result=counted(old.copy(source=item.source),merged)
+            result.takeIf { it!=old }
         }
     }
 }

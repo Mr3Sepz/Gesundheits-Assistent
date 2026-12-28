@@ -28,7 +28,7 @@ private val sleepKey = "" to "SLEEP"
 private val alcoholKey = "" to "ALCOHOL"
 private val wearNightKey = "" to "WEAR_NIGHT"
 private val wearEventKey = "" to "WEAR_EVENT"
-private object Sel { var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false); var wearIndividual by mutableStateOf(false) }
+private object Sel { var wearFilter by mutableStateOf(WearO2.Filter.COUNTED); var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false); var wearIndividual by mutableStateOf(false) }
 
 @Composable
 fun AnalyseTab(s: AppState, now: LocalDateTime) {
@@ -40,10 +40,11 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val selected = Sel.types[Sel.cat]?.filter { t -> options.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else options.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
     val chosen = B12Overview.expanded(selected)
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
-    val data = remember(s.entries, chosen, from, to, Sel.table) { s.entries.filter {
+    val wf=Sel.wearFilter
+    val data = remember(s.entries, chosen, from, to, Sel.table,wf) { s.entries.filter {
         val date=if (!Sel.table && it.type==T.ALCOHOL) it.at.toLocalDate().plusDays(1) else it.at.toLocalDate()
         it.type in chosen && date in from..to
-    } }
+    }.filter { it.type!=T.WEAR || wf==WearO2.Filter.COUNTED || it.source=="WearO2 E1" }.map { WearO2.select(it,wf) } }
     val shown = metrics.filter { it.id in chosen }
     val combinedB12 = T.VIT_B12 in chosen && T.HOLO_TC in chosen
     val choices = remember(s.plans) {
@@ -55,7 +56,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         (if(Sel.cat==Cat.WEAR) emptyList() else listOf(wearNightKey to "O₂-Ereignisse/Nacht",wearEventKey to "O₂-Einzelereignisse")) +
         choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") }
     val selection = Sel.drug?.takeIf { key -> secondaryOptions.any { it.first==key } }
-    val track = remember(selection,s.plans,from,to,data,s.entries,chosen) {
+    val track = remember(selection,s.plans,from,to,data,s.entries,chosen,wf) {
         selection?.let { (name,unit) ->
             val wear = selection==wearNightKey || selection==wearEventKey
             val secondaryDates = when {
@@ -78,15 +79,15 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             } else if(wear) {
                 val last=to
                 val nightEnd=if(selection==wearEventKey && T.SLEEP !in chosen && T.ALCOHOL !in chosen) to.plusDays(1) else last
-                val nights=s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..nightEnd }
+                val nights=s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..nightEnd && (wf==WearO2.Filter.COUNTED || it.source=="WearO2 E1") }.map { WearO2.select(it,wf) }
                 val values=nights.mapNotNull { e -> e.v1?.let { e.at.toLocalDate() to it } }.toMap()
                 // Für eine Einzelmessung nach Mittag liegt das Ereignis in der Nacht des folgenden Morgens.
                 val events=if(selection==wearEventKey) {
                     val end=if(T.ALCOHOL in chosen || T.SLEEP in chosen) AlcoholDay.start(to) else to.plusDays(1).atStartOfDay()
-                    WearO2.eventTimes(s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..to.plusDays(1) })
+                    WearO2.eventTimes(nights,WearO2.Filter.ALL)
                         .filter { it>=(if(T.SLEEP in chosen || T.ALCOHOL in chosen) start.minusDays(1).atTime(12,0) else start.atStartOfDay()) && it<end }
                 } else null
-                DoseTrack("O₂","Ereignisse",start,last,values,wear=true,eventTimes=events)
+                DoseTrack("O₂","Ereignisse",start,last,values,wear=true,eventTimes=events,wearLabel=wf.label)
             } else PlanView.track(s.plans,name,unit,if(T.WEAR in chosen) start.minusDays(1) else start,to)
         }
     }
@@ -102,6 +103,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val head: @Composable ColumnScope.() -> Unit = {
         Chips(cats.map { it.name to it.title }, setOf(Sel.cat.name)) { Sel.cat = Cat.valueOf(it) }
         if (options.size > 1) { HorizontalDivider(); Chips(options.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, selected) { t -> val n = if (t in selected) selected - t else selected + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
+        if(Sel.cat==Cat.WEAR) WearChoice(wf) { Sel.wearFilter=it }
         Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
         if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
     }
@@ -125,11 +127,19 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         if (shown.any { it.kind != Kind.RESULT }) {
             Choice("Zweite Y-Achse",secondaryOptions,selection,{ Sel.drug=it })
         }
+        if(selection==wearEventKey || selection==wearNightKey) {
+            WearChoice(wf) { Sel.wearFilter=it }
+            var info by remember { mutableStateOf(false) }
+            IconButton({info=!info}) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
+            if(info) WearExplanation()
+        }
+        if((Sel.cat==Cat.WEAR || selection==wearEventKey || selection==wearNightKey) && s.entries.any { it.type==T.WEAR && it.source!="WearO2 E1" && it.at.toLocalDate() in from..to })
+            Small("Frühere Importe zählen nur bei „Alle gewerteten“. Für die Einteilung bitte erneut importieren.")
         val x = LocalExtra.current
         CompositionLocalProvider(LocalCharts provides charts, LocalAnalysis provides s) {
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
-            else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0],Sel.wearIndividual,track)
+            else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0],Sel.wearIndividual,track,wf)
             else if (Sel.cat == Cat.PRESSURE) {
                 val label=shown.joinToString(", ") { pressureName(it.id) }
                 val series = shown.flatMapIndexed { i,m ->
@@ -239,35 +249,36 @@ fun ComparePage(s: AppState) {
 }
 
 @Composable
-internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Color,individual:Boolean=false,track:DoseTrack?=null) {
+internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Color,individual:Boolean=false,track:DoseTrack?=null,filter:WearO2.Filter=WearO2.Filter.COUNTED) {
     var info by remember { mutableStateOf(false) }
     Row(verticalAlignment=Alignment.CenterVertically) {
         Text(if(individual) "Alarmnahe O₂-Einzelereignisse" else "Alarmnahe O₂-Ereignisse/Nacht",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
         IconButton({ info=!info }) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
     }
-    if(info) Panel("Experimentelles Monitoring") {
-        Small("Referenz · Median der 15 Messungen in den vorherigen 60 Sekunden. Beginn bei einem Abfall um mindestens 2 Prozentpunkte oder SpO₂ ≤ 93 %.")
-        Small("Ende bei mindestens 94 % und höchstens einem Prozentpunkt unter der ursprünglichen Referenz.")
-        Small("Alarmniveau · einmal ≤ 91 %. Fast-Alarmniveau · zweimal unmittelbar hintereinander ≤ 93 %. Pro Abfall zählt höchstens ein Ereignis.")
-        Small("Zusätzlich muss der Puls bis 20 Sekunden nach Ende mindestens 15 % über dem Ausgangsmedian liegen. Bewegung ist kein Ausschlussgrund.")
-        Small("Messlücken unterbrechen die Auswertung. Die Nacht zählt zum Morgen, mit Tageswechsel um 12 Uhr. Keine Schlafapnoe-Diagnostik.")
+    if(info) WearExplanation()
+    Small(filter.label)
+    val tone=when(filter) {
+        WearO2.Filter.HIGH -> wearColor(WearO2.Grade.HIGH)
+        WearO2.Filter.NORMAL -> wearColor(WearO2.Grade.NORMAL)
+        WearO2.Filter.OUT -> wearColor(WearO2.Grade.OUT)
+        else -> color
     }
     // Eine Linie verbindet nur direkt aufeinanderfolgende Messnächte.
-    val segments=remember(entries,color,individual) {
+    val segments=remember(entries,tone,individual,filter) {
         if(individual) {
-            val marks=WearO2.eventTimes(entries).map { it to 1.0 }
+            val marks=WearO2.eventTimes(entries,filter).map { it to 1.0 }
             val empty=entries.filter { it.v1==0.0 }.map { it.at to 0.0 }
-            listOf(Series("O₂-Einzelereignis",color,marks,style=PlotStyle.EVENT),
-                Series("Messnacht ohne Ereignis",color,empty,style=PlotStyle.EVENT))
+            listOf(Series("O₂-Einzelereignis",tone,marks,style=PlotStyle.EVENT),
+                Series("Messnacht ohne Ereignis",tone,empty,style=PlotStyle.EVENT))
         } else {
         val parts=mutableListOf<MutableList<Pair<LocalDateTime,Double>>>()
         for(e in entries.sortedBy { it.at }) {
             if(parts.lastOrNull()?.lastOrNull()?.first?.plusDays(1)!=e.at) parts.add(mutableListOf())
             parts.last().add(e.at to e.v1!!)
         }
-        parts.map { Series("WearO2",color,it) }
+        parts.map { Series("WearO2",tone,it) }
         }
     }
-    LineChart(segments,emptyList(),"Ereignisse",false,track=track,title=if(individual) "Alarmnahe O₂-Einzelereignisse" else "Alarmnahe O₂-Ereignisse/Nacht")
+    LineChart(segments,emptyList(),"Ereignisse",false,track=track,title=(if(individual) "O₂-Einzelereignisse" else "O₂-Ereignisse/Nacht")+" · "+filter.label)
     Small(if(individual) "Markierung = Ereignisbeginn (lokale Uhrzeit) · Punkt bei 0 = Messnacht ohne Ereignis" else "0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht")
 }

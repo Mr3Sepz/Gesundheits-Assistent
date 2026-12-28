@@ -10,6 +10,10 @@ object Exporter {
         return if (t.any { it in ";\"\n\r" }) "\"" + t.replace("\"", "\"\"") + "\"" else t }
 
     fun attrText(e: Entry): String {
+        if(e.type==T.WEAR) {
+            if(e.attrs.values.any { !WearO2.modern(it) } || e.source!="WearO2 E1") return "Frühere Filterregel"
+            return e.attrs.values.groupingBy { WearO2.grade(it) }.eachCount().entries.joinToString(" · ") { "${it.key.label} ${it.value}" }
+        }
         if(e.type==T.SLEEP) return Sleep.detail(e)
         val a = e.attrs; val o = ArrayList<String>()
         a["arm"]?.let { k -> Catalog.arms.firstOrNull { it.first == k }?.let { o += "Arm: ${it.second}" } }

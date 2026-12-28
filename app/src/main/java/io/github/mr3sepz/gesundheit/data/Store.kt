@@ -92,6 +92,18 @@ object Store {
             (save+extras).forEach { raw -> val e = if (raw.id == 0L) Labs.snapshot(raw,cur.config.labDefaults,cur.config.person) else raw; if (e.id == 0L) saved += e.copy(id = d.insertOrThrow("entry", null, values(e))) else { d.update("entry", values(e), "id=?", arrayOf(e.id.toString())); saved += e } }
             val gone = delete + saved.map { it.id }
             next = next.filter { it.id !in gone } + saved
+            val sleepDays=(saved+delete.mapNotNull { byId[it] }).filter { it.type==T.SLEEP }.map { it.at.toLocalDate() }.toSet()
+            if(sleepDays.isNotEmpty()) {
+                val index=Sleep.index(next)
+                next=next.map { e ->
+                    val date=e.at.toLocalDate()
+                    if(e.type!=T.WEAR || date !in sleepDays) e else {
+                        val updated=WearO2.reassess(e,index[date] ?: Sleep.preset(date,r))
+                        if(updated!=e) d.update("entry",values(updated),"id=?",arrayOf(e.id.toString()))
+                        updated
+                    }
+                }
+            }
             if (recalc && days.isNotEmpty()) next = recompute(d, next, r, days)
             d.setTransactionSuccessful()
         } finally { d.endTransaction() }
@@ -110,7 +122,7 @@ object Store {
         val state=flow.value
         val known=Sleep.index(state.entries)
         require(replace || state.entries.none { e -> e.type==T.WEAR && nights.any { it.at==e.at } })
-        val changes=WearO2.changes(nights,state.entries,true)
+        val existing=state.entries.filter { it.type==T.WEAR }.associateBy { it.at }
         val windows=nights.mapNotNull { item ->
             val day=item.at.toLocalDate()
             val old=known[day]
@@ -118,7 +130,29 @@ object Store {
             val actual=Sleep.recorded(first,last,state.config.rules,old)?.takeIf { it.at.toLocalDate()==day }
             (actual ?: old ?: Sleep.preset(day,state.config.rules)).takeIf { it!=old }
         }
+        val index=known+Sleep.index(windows)
+        val ready=nights.map { WearO2.prepare(it,index.getValue(it.at.toLocalDate()),existing[it.at]) }
+        val changes=WearO2.changes(ready,state.entries,true)
         if(changes.isNotEmpty() || windows.isNotEmpty()) write(changes+windows,emptySet())
+        nights.size
+    }
+    fun rateEvent(id:Long,key:String,choice:WearO2.Grade?)=launch {
+        val state=flow.value
+        val night=state.entries.firstOrNull { it.id==id && it.type==T.WEAR } ?: return@launch
+        val date=night.at.toLocalDate()
+        val sleep=Sleep.index(state.entries)[date] ?: Sleep.preset(date,state.config.rules)
+        write(listOf(WearO2.reassess(night,sleep,key,choice)),emptySet())
+    }
+
+    suspend fun reassessWear()=withContext(io) {
+        val state=flow.value
+        val index=Sleep.index(state.entries)
+        val nights=state.entries.filter { it.type==T.WEAR && it.attrs.values.any(WearO2::modern) }
+        val changes=nights.mapNotNull { night ->
+            val day=night.at.toLocalDate()
+            WearO2.reassess(night,index[day] ?: Sleep.preset(day,state.config.rules)).takeIf { it!=night }
+        }
+        if(changes.isNotEmpty()) write(changes,emptySet())
         nights.size
     }
     fun removeEvent(id:Long,key:String)=launch {

@@ -19,22 +19,22 @@ import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.data.*
 import java.time.*
 
-data class DiaryFilter(val types: Set<String> = emptySet(), val days: Int = 0, val from: LocalDate? = null, val to: LocalDate? = null, val text: String = "", val future: Boolean = false, val table: Boolean = false) {
+data class DiaryFilter(val types: Set<String> = emptySet(), val days: Int = 0, val from: LocalDate? = null, val to: LocalDate? = null, val text: String = "", val future: Boolean = false, val table: Boolean = false, val wear:WearO2.Filter=WearO2.Filter.ALL) {
     val groups = B12Overview.filters(types)
-    fun apply(l: List<Entry>, now: LocalDateTime): List<Entry> { val (a, b) = range(now.toLocalDate()); return l.filter { e -> (types.isEmpty() || B12Overview.filterId(e.type) in groups) && (future || e.at <= now || e.calculated && e.at.toLocalDate() <= now.toLocalDate()) && (a == null || e.at.toLocalDate() >= a) && (b == null || e.at.toLocalDate() <= b) &&
+    fun apply(l: List<Entry>, now: LocalDateTime): List<Entry> { val (a, b) = range(now.toLocalDate()); return l.filter { e -> (wear==WearO2.Filter.ALL || e.type!=T.WEAR || (WearO2.select(e,wear).v1 ?: 0.0)>0) && (types.isEmpty() || B12Overview.filterId(e.type) in groups) && (future || e.at <= now || e.calculated && e.at.toLocalDate() <= now.toLocalDate()) && (a == null || e.at.toLocalDate() >= a) && (b == null || e.at.toLocalDate() <= b) &&
         (text.isBlank() || listOf(if (B12Overview.filterId(e.type)==T.VIT_B12) Catalog.get(e.type)?.short.orEmpty() else "", e.note, e.attrs["name"].orEmpty(), e.source, e.attrs["act"].orEmpty(), e.attrs["flag"].orEmpty(), e.attrs["product"].orEmpty(), e.attrs["batch"].orEmpty(), e.attrs["by"].orEmpty(), if (e.type == T.VACCINE) Vaccines.names(e) else "").any { it.contains(text.trim(), true) }) } }
     fun range(today: LocalDate): Pair<LocalDate?, LocalDate?> = if (days == -1) from to to else if (days == 0) null to null else today.minusDays(days - 1L) to null
-    val active get() = types.isNotEmpty() || days != 0 || text.isNotBlank() || future
+    val active get() = wear!=WearO2.Filter.ALL || types.isNotEmpty() || days != 0 || text.isNotBlank() || future
 }
 val periods = listOf(0 to "Alles", 1 to "Heute", 7 to "7 Tage", 14 to "14 Tage", 21 to "21 Tage", 30 to "30 Tage", 61 to "2 Monate", 91 to "3 Monate", 182 to "6 Monate", 365 to "1 Jahr", -1 to "Eigener Zeitraum")
 
 @Composable
 fun DiaryTab(s: AppState, now: LocalDateTime) {
     val nav = LocalNav.current; val ctx = LocalContext.current; val f = nav.filter; var filter by remember { mutableStateOf(false) }; var del by remember { mutableStateOf<Entry?>(null) }
-    val list = remember(s.entries, f, now) { f.apply(s.entries, now) }
+    val list = remember(s.entries, f, now) { f.apply(s.entries, now).map { WearO2.select(it,f.wear) } }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable { filter = true }.padding(8.dp)) { Text(if (f.active) "Gefiltert: ${list.size} Einträge" else "${list.size} Einträge", fontWeight = FontWeight.SemiBold); Small(if (f.active) listOfNotNull(f.groups.takeIf { it.isNotEmpty() }?.joinToString(", ") { Catalog.get(it)?.short ?: it }, periods.first { it.first == f.days }.second.takeIf { f.days != 0 }, f.text.takeIf { it.isNotBlank() }?.let { "„$it“" }).joinToString(" · ").ifEmpty { "mit geplanten Einträgen" } else "Tippen zum Filtern") }
+            Column(Modifier.weight(1f).clickable { filter = true }.padding(8.dp)) { Text(if (f.active) "Gefiltert: ${list.size} Einträge" else "${list.size} Einträge", fontWeight = FontWeight.SemiBold); Small(if (f.active) listOfNotNull(f.wear.label.takeIf { f.wear!=WearO2.Filter.ALL },f.groups.takeIf { it.isNotEmpty() }?.joinToString(", ") { Catalog.get(it)?.short ?: it }, periods.first { it.first == f.days }.second.takeIf { f.days != 0 }, f.text.takeIf { it.isNotBlank() }?.let { "„$it“" }).joinToString(" · ").ifEmpty { "mit geplanten Einträgen" } else "Tippen zum Filtern") }
             if (list.any { B12Overview.filterId(it.type)==T.VIT_B12 }) B12Info()
             IconButton({ filter = true }) { Icon(if (f.active) Icons.Default.FilterAlt else Icons.Default.FilterList, "Filter") }
             IconButton({ nav.filter = f.copy(table = !f.table) }) { Icon(if (f.table) Icons.Default.ViewAgenda else Icons.Default.TableChart, if (f.table) "Als Liste zeigen" else "Als Tabelle zeigen") }
@@ -112,10 +112,13 @@ fun FilterDialog(s: AppState, f0: DiaryFilter, onClose: () -> Unit, onApply: (Di
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Choice("Zeitraum", periods, f.days, { f = f.copy(days = it, from = f.from ?: LocalDate.now().minusMonths(1), to = f.to ?: LocalDate.now()) })
             if (f.days == -1) { DateField("Von", f.from ?: LocalDate.now(), { f = f.copy(from = it) }, Modifier.fillMaxWidth()); DateField("Bis", f.to ?: LocalDate.now(), { f = f.copy(to = it) }, Modifier.fillMaxWidth()) }
+            if(T.WEAR in used && (f.groups.isEmpty() || T.WEAR in f.groups)) {
+                WearChoice(f.wear,true) { f=f.copy(wear=it,types=if(f.types.isEmpty()) setOf(T.WEAR) else f.types) }
+            }
             Field("Text in Notiz, Medikament oder Impfung", f.text, { f = f.copy(text = it) })
             Toggle("Geplante Einträge zeigen", f.future) { f = f.copy(future = it) }
             Text("Arten (leer = alle)", style = MaterialTheme.typography.labelLarge)
-            Chips(Catalog.all.filter { it.id in used }.map { it.id to it.short }, f.groups) { t -> f = f.copy(types = if (t in f.groups) f.groups - t else f.groups + t) }
+            Chips(Catalog.all.filter { it.id in used }.map { it.id to it.short }, f.groups) { t -> f = f.copy(types = if (t in f.groups) f.groups - t else f.groups + t,wear=if(t==T.WEAR && t in f.groups) WearO2.Filter.ALL else f.wear) }
         } })
 }
 

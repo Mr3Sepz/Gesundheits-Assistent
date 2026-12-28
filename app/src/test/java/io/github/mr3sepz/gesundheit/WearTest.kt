@@ -24,97 +24,109 @@ class WearTest {
         return WearO2.read(TableReader.read(csv.toByteArray())).single()
     }
 
-    @Test fun oneNightAndSeparateAlarmFlags() {
-        val e=read(mapOf(15 to "96,60,0,0,0",16 to "93,60,7,0,0",17 to "93,60,0,0,0",
-            18 to "94,60,0,0,0",24 to "98,69,0,0,0",25 to "98,95,0,0,0",
-            47 to "90,72,1,1,0",48 to "92,75,0,0,1",49 to "91,70,0,0,0",
-            85 to "93,70,0,0,0",86 to "92,70,0,0,0"))
+    // Künstliches Plateau, 98 % und 60/min im Vorlauf.
+    private fun drop(at:Int=48,length:Int=6,low:Int=92,peak:Int=69,offset:Int=0):Map<Int,String> {
+        val x=(at until at+length).associateWith { "$low,60,7,0,0" }.toMutableMap()
+        x[at+offset]="${if(offset in 0 until length) low else 98},$peak,7,1,1"
+        return x
+    }
+    private fun only(e:Entry)=e.attrs.values.single()
+    private fun count(n:Int,e:Entry)=assertEquals(n.toDouble(),e.v1!!,0.0)
+
+    @Test fun thresholdsAndTiming() {
+        for(offset in listOf(-5,0,2)) count(1,read(drop(offset=offset)))
+        for(offset in listOf(-6,3)) count(0,read(drop(offset=offset)))
+        count(0,read(drop(peak=68)))
+        count(0,read(drop(length=5)))
+        count(1,read(drop(low=94)))
+        assertTrue(read(drop(low=95)).attrs.isEmpty())
+        assertTrue(read(drop(low=93,length=5)).attrs.isEmpty())
+        val e=read(drop())
+        val v=only(e)
         assertEquals(date.toLocalDate().plusDays(1).atStartOfDay(),e.at)
-        assertEquals(3.0,e.v1!!,0.0)
-        val items=e.attrs.values.toList()
-        assertTrue(items[0].startsWith("Fast-Alarmniveau"))
-        assertTrue(items[0].contains("Dauer · 16 s"))
-        assertTrue(items[0].contains("15,0 %"))
-        assertTrue(items[0].contains("Max. Bewegung · 7"))
-        assertTrue(items[0].contains("O₂-Alarm laut CSV · Nein"))
-        assertTrue(items[1].startsWith("Alarmniveau"))
-        assertTrue(items[1].contains("Pulsalarm laut CSV · Ja"))
-        assertTrue(items[1].contains("O₂-Alarm laut CSV · Ja"))
-        val saved=Backup.parse(Backup.create(AppState(entries=listOf(e)))).entries
-        assertEquals(e,saved.single())
-        assertTrue(WearO2.changes(listOf(e),saved).isEmpty())
+        assertTrue(WearO2.detail(v).contains("24 s"))
+        assertTrue(WearO2.detail(v).contains("15,0 %"))
+        assertTrue(WearO2.detail(v).contains("Max. Bewegung · 7"))
+        assertEquals(67,v.substringAfter('\n').substringBefore('\n').split(';').size)
     }
 
-    @Test fun noFalsePositive() {
-        val low="93,80,0,0,0"
-        val pair=mapOf(18 to low,20 to low)
-        for(e in listOf(read(emptyMap()),read(pair,19),read(pair+(19 to "--,--,0,0,0")),
-            read(mapOf(15 to "91,68,0,1,0")),read(mapOf(15 to "90,60,0,0,0",22 to "98,80,0,0,0")),
-            read(mapOf(110 to "91,90,0,1,1")))) {
-            assertEquals(0.0,e.v1!!,0.0)
-            assertTrue(e.attrs.isEmpty())
+    @Test fun classificationAndControls() {
+        val e=read(drop(low=91,length=10)+drop(at=70,low=94,peak=75)+drop(at=98,length=3))
+        count(2,e)
+        assertEquals(listOf(WearO2.Grade.HIGH,WearO2.Grade.NORMAL,WearO2.Grade.OUT),e.attrs.values.map(WearO2::grade))
+        assertEquals(2,WearO2.eventTimes(listOf(e)).size)
+        for(f in listOf(WearO2.Filter.OUT,WearO2.Filter.HIGH,WearO2.Filter.NORMAL)) {
+            count(1,WearO2.select(e,f))
+            assertEquals(1,WearO2.eventTimes(listOf(e),f).size)
         }
+        assertEquals(WearO2.Grade.HIGH,WearO2.grade(only(read(drop(low=91,peak=75)))))
+        assertEquals(WearO2.Grade.HIGH,WearO2.grade(only(read(drop(low=94,peak=75,length=10)))))
+        assertEquals(WearO2.Grade.NORMAL,WearO2.grade(only(read(drop(low=91,peak=74,length=9)))))
     }
 
-    @Test fun mergeSameNight() {
-        val e=read(mapOf(18 to "91,80,0,0,0")).copy(id=9)
-        val other=read(mapOf(55 to "91,70,0,0,0"))
-        val merged=WearO2.changes(listOf(other),listOf(e)).single()
-        assertEquals(9L,merged.id)
-        assertEquals(2,merged.attrs.size)
-        assertTrue(WearO2.changes(listOf(e),listOf(merged)).isEmpty())
+    @Test fun sleepManualAndBackup() {
+        val raw=read(drop())
+        val d=raw.at.toLocalDate()
+        val night=Sleep.preset(d,Config().rules)
+        val late=Sleep.make(d,java.time.LocalTime.of(1,0),java.time.LocalTime.of(8,0),Sleep.MANUAL)
+        val key=raw.attrs.keys.single()
+        val excluded=WearO2.reassess(raw,late)
+        count(0,excluded)
+        assertTrue(only(excluded).contains("Schlafzeit"))
+        assertEquals(raw,WearO2.reassess(excluded,night))
+        val manual=WearO2.reassess(raw,night,key,WearO2.Grade.OUT)
+        count(0,manual)
+        val saved=Backup.parse(Backup.create(AppState(entries=listOf(manual)))).entries.single()
+        assertEquals(manual,saved)
+        assertEquals(saved,WearO2.prepare(raw,night,saved))
+        assertEquals(saved,WearO2.reassess(saved,night))
+        assertEquals(raw,WearO2.reassess(saved,night,key,null))
+        val old=raw.copy(source="WearO2",attrs=mapOf(key to "Alter Text"))
+        assertEquals(old,WearO2.reassess(old,night))
+        assertEquals(WearO2.eventTimes(listOf(raw)),WearO2.eventTimes(listOf(old)))
     }
 
-    @Test fun replaceNightAndKeepExactTimes() {
-        val old=read(mapOf(18 to "91,80,0,0,0",55 to "91,80,0,0,0")).copy(id=9)
-        val other=read(mapOf(18 to "91,80,0,0,0"),base=date.plusDays(1)).copy(id=10)
-        val fresh=read(mapOf(55 to "91,80,0,0,0"))
-        assertEquals(listOf(date.plusSeconds(18*4L),date.plusSeconds(55*4L)),WearO2.eventTimes(listOf(old)))
-        assertEquals(listOf(date.plusSeconds(55*4L)),WearO2.eventTimes(listOf(fresh)))
-        val replaced=WearO2.changes(listOf(fresh),listOf(old,other),replace=true).single()
-        assertEquals(old.id,replaced.id)
-        assertEquals(fresh.attrs,replaced.attrs)
-        assertEquals(1.0,replaced.v1!!,0.0)
-        assertTrue(WearO2.changes(listOf(fresh),listOf(replaced,other),replace=true).isEmpty())
-        val zero=WearO2.changes(listOf(read(emptyMap())),listOf(replaced,other),replace=true).single()
-        assertEquals(old.id,zero.id)
-        assertEquals(0.0,zero.v1!!,0.0)
+    @Test fun replaceAndDelete() {
+        val old=read(drop()+drop(at=79,peak=66)).copy(id=9)
+        val other=read(drop(),base=date.plusDays(1)).copy(id=10)
+        val key=date.plusSeconds(48*4L).toString()
+        val remaining=WearO2.remove(old,key)
+        count(0,remaining)
+        assertEquals(1,remaining.attrs.size)
+        assertEquals(old,WearO2.changes(listOf(read(drop()+drop(at=79,peak=66))),listOf(remaining,other),true).single())
+        val merged=WearO2.changes(listOf(read(drop())),listOf(remaining)).single()
+        assertEquals(old.attrs.keys,merged.attrs.keys)
+        count(1,merged)
+        assertTrue(WearO2.changes(listOf(old),listOf(old),true).isEmpty())
+        val zero=WearO2.changes(listOf(read(emptyMap())),listOf(old),true).single()
+        count(0,zero)
         assertTrue(zero.attrs.isEmpty())
-        assertEquals(listOf(zero,other).map { it.copy(id=0) },Backup.parse(Backup.create(AppState(entries=listOf(zero,other)))).entries.sortedBy { it.at })
+        assertEquals(9L,zero.id)
     }
 
-    @Test fun androidSameEventsAndTimestamps() {
-        val changes=mapOf(18 to "91,80,2,1,1",55 to "91,80,0,0,0")
-        // Der Tag ist absichtlich größer als 12, um eine US-Datumsinterpretation auszuschließen.
-        val base=date.withDayOfMonth(23)
-        val apple=read(changes,base=base)
-        val android=read(changes+(110 to "- -,- -,3,0,0"),base=base,android=true)
+    @Test fun androidAppleAndFlags() {
+        val start=date.withDayOfMonth(23)
+        val apple=read(drop(),base=start)
+        val android=read(drop(),base=start,android=true)
         assertEquals(apple.at,android.at)
-        assertEquals(2.0,android.v1!!,0.0)
-        assertEquals(apple.v1,android.v1)
         assertEquals(WearO2.eventTimes(listOf(apple)),WearO2.eventTimes(listOf(android)))
-        assertEquals(apple.attrs.mapValues { it.value.substringBefore("\nO₂-Alarm laut CSV · ") },
-            android.attrs.mapValues { it.value.substringBefore("\nO₂-Alarm laut CSV · ") })
-        assertTrue(android.attrs.values.all {
-            it.contains("O₂-Alarm laut CSV · Nicht verfügbar") && it.contains("Pulsalarm laut CSV · Nicht verfügbar")
-        })
+        assertEquals(apple.v1,android.v1)
+        assertTrue(only(apple).contains("O₂-Alarm laut CSV · Ja"))
+        assertTrue(only(apple).contains("Pulsalarm laut CSV · Ja"))
+        assertTrue(only(android).contains("O₂-Alarm laut CSV · Nicht verfügbar"))
+        assertTrue(only(read(drop()+(48 to "92,69,7,--,--"))).contains("Pulsalarm laut CSV · Unvollständig"))
         assertTrue(WearO2.changes(listOf(android),listOf(apple)).isEmpty())
-        assertEquals(apple.attrs,WearO2.changes(listOf(apple),listOf(android)).single().attrs)
-        assertEquals(android.attrs,WearO2.changes(listOf(android),listOf(apple),replace=true).single().attrs)
-        assertTrue(WearO2.changes(listOf(android),listOf(android)).isEmpty())
-        assertEquals(android,Backup.parse(Backup.create(AppState(entries=listOf(android)))).entries.single())
+        assertEquals(apple,WearO2.changes(listOf(apple),listOf(android)).single())
+        assertEquals(android,WearO2.changes(listOf(android),listOf(apple),true).single())
+        assertEquals(date.toLocalDate().plusDays(1).atStartOfDay(),read(emptyMap(),android=true).at)
     }
 
-    @Test fun androidMissingValuesAndGaps() {
-        // Ein fehlendes Messpaar bzw. eine Zeitlücke darf nicht zu einem Ereignis verbunden werden.
-        val samples=mapOf(18 to "93,80,0,0,0",20 to "93,80,0,0,0")
-        assertEquals(0.0,read(samples+(19 to "- -,- -,0,0,0"),android=true).v1!!,0.0)
-        assertEquals(0.0,read(samples,skip=19,android=true).v1!!,0.0)
-        // 07/03 muss als 7. März interpretiert werden, nicht als 3. Juli.
-        assertEquals(date.toLocalDate().plusDays(1).atStartOfDay(),read(emptyMap(),android=true).at)
-        // Vorhandene, aber unvollständige Apple-Alarmspalten bleiben wie bisher gekennzeichnet.
-        val apple=read(mapOf(18 to "91,80,0,--,--"))
-        assertTrue(apple.attrs.values.single().contains("O₂-Alarm laut CSV · Unvollständig"))
-        assertTrue(apple.attrs.values.single().contains("Pulsalarm laut CSV · Unvollständig"))
+    @Test fun gapsAndIncomplete() {
+        for(e in listOf(read(drop(),skip=51),read(drop()+(51 to "- -,- -,3,0,0"),android=true),
+            read(drop()+(51 to "--,--,3,0,0")),read(mapOf(110 to "90,77,0,1,0")),read(drop(at=18)))) {
+            count(0,e)
+            assertTrue(e.attrs.isNotEmpty())
+            assertTrue(e.attrs.values.all { WearO2.grade(it)==WearO2.Grade.OUT })
+        }
     }
 }

@@ -73,6 +73,7 @@ internal object AnalysisPdf {
         if(c.join) add("Holo-TC × 4 ist eine grobe Schätzung mit angenommenen 25 % Anteil. Der tatsächliche Anteil schwankt.")
         if(c.trend && c.series.any { it.style==PlotStyle.LINE }) add(if(stats) "Glättung aktiviert · Kennzahlen aus den ursprünglichen Punkten" else "Glättung aktiviert")
         val t=c.track
+        if(t!=null && t.wearLabel.isNotEmpty()) add("O₂-Filter · "+t.wearLabel)
         if(t!=null) add("Untere Achse · "+when {
             t.sleep!=null -> "Schlafdauer (h)"
             t.alcohol -> "Alkohol (g/Tag), 12–12 Uhr"

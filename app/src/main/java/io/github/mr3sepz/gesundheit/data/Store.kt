@@ -128,7 +128,7 @@ object Store {
             val old=known[day]
             val (first,last)=bounds.getValue(day)
             val actual=Sleep.recorded(first,last,state.config.rules,old)?.takeIf { it.at.toLocalDate()==day }
-            (actual ?: old ?: Sleep.preset(day,state.config.rules)).takeIf { it!=old }
+            Oxygen.attach(item,actual ?: old ?: Sleep.preset(day,state.config.rules)).takeIf { it!=old }
         }
         val index=known+Sleep.index(windows)
         val ready=nights.map { WearO2.prepare(it,index.getValue(it.at.toLocalDate()),existing[it.at]) }

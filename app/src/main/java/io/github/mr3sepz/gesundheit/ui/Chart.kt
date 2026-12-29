@@ -55,6 +55,19 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 /** Liniendiagramm: mit zwei Fingern zoomen, seitlich schieben, antippen für den genauen Wert, doppelt tippen zum Zurücksetzen. */
 @Composable
 fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false, title:String = "") {
+    val compact=Sel.compact && LocalAnalysis.current!=null
+    val days=remember(compact,series) { if(compact) ChartDays(series) else null }
+    key(days) {
+        ChartBody(days?.let { series.map(it::series) } ?: series,refs,unit,trend,modifier,
+            days?.bands(bands) ?: bands,track?.let { days?.track(it) ?: it },joinPoints,title,days)
+    }
+}
+
+@Composable
+private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boolean,modifier:Modifier,
+    bands:List<Band>,track:DoseTrack?,joinPoints:Boolean,title:String,days:ChartDays?) {
+    fun actual(t:LocalDateTime)=days?.real(t) ?: t
+    val scaleType=OxygenScale.entries.firstOrNull { title.startsWith(it.title) } ?: OxygenScale.HB
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
     val quartiles=data.any { it.quartiles }
@@ -64,7 +77,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val lo = data.minOf { it.points.first().first.sec() }
     val hi = data.maxOf { s -> s.points.last().first.let { if(s.style==PlotStyle.DAY_BAR) it.plusDays(1) else it }.sec() }
     val pad = max((hi - lo) * 0.03, if(precise) 1800.0 else 3600.0 * 3)
-    val full = if (track==null) {
+    val full = if(days!=null) Viewport(days.first.atStartOfDay().sec(),days.last.plusDays(1).atStartOfDay().sec()) else if (track==null) {
         if(bars) Viewport(lo,hi) else Viewport(lo-pad,hi+pad)
     } else Viewport(minOf(lo,track.start(track.from).sec(),track.eventTimes?.firstOrNull()?.sec() ?: lo),
         maxOf(hi,track.start(track.to.plusDays(1)).sec(),(track.eventTimes?.lastOrNull()?.sec() ?: hi)))
@@ -82,7 +95,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         b.low?.let { y0 = min(y0,it); y1=max(y1,it) }
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
     }
-    if(quartiles) y1=max(y1,OxiReference.MEDIAN)
+    if(quartiles) y1=max(y1,scaleType.cuts.last())
     if(bars || data.any { it.style==PlotStyle.EVENT }) y0=min(0.0,y0)
     if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; var step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
     val signed=data.any { it.signed || it.points.any { p -> p.second<0 } }
@@ -97,16 +110,16 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
     val rawLimit=if(track?.eventTimes!=null) (track.areas.values.maxOrNull() ?: 1.0).coerceAtLeast(.01) else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
-    val limit=if(track?.quartiles==true) max(rawLimit,OxiReference.MEDIAN) else rawLimit
-    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints))
+    val limit=if(track?.quartiles==true) max(rawLimit,53.8) else rawLimit
+    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints,days))
     Column(modifier) {
         if(data.any { it.sleep!=null }) SleepLegend()
         val selected=pick
         val type=selected?.first?.pressure
         val state=LocalAnalysis.current
         if(state!=null && selected!=null && type!=null && type!=T.PRESS)
-            PressureInfo(state,type,selected.second,unit=="pro Minute")
-        else Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else fmtShort(it.third)+" "+unit} am ${it.first.stamp(it.second)}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
+            PressureInfo(state,type,actual(selected.second),unit=="pro Minute")
+        else Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else (if(scaleType==OxygenScale.T90) fmt(it.third,3) else fmtShort(it.third))+" "+unit} am ${if(days!=null && it.first.sleep!=null) Sleep.detail(it.first.sleep!!.getValue(it.second.toLocalDate())) else it.first.stamp(actual(it.second))}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
         val left = tm.measure(axis(y1,step), st).size.width.coerceAtLeast(tm.measure(axis(y0,step), st).size.width).toFloat() + 14f
         val currentLeft by rememberUpdatedState(left)
         val currentAuto by rememberUpdatedState(automatic)
@@ -122,7 +135,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     val dy=if(t.first.style==PlotStyle.DAY_BAR || t.first.style==PlotStyle.EVENT) o.y.toDouble().coerceIn(min(y,h.toDouble()),max(y,h.toDouble()))-o.y else y-o.y
                     t to hypot(dx,dy)
                 }.minByOrNull { it.second }?.takeIf { it.second < 40.dp.toPx() }?.first
-                selectedDay = pick?.second?.let { if(track?.eventTimes!=null) it.plusHours(12).toLocalDate() else track?.dayAt(it) ?: it.toLocalDate() }
+                selectedDay = pick?.second?.let { if(days!=null) it.toLocalDate() else if(track?.eventTimes!=null) it.plusHours(12).toLocalDate() else track?.dayAt(it) ?: it.toLocalDate() }
                 selectedEvent=null
             } }
             .plotGestures(full,left,right,bottom) { zx,zy,fx,fy,dx,dy ->
@@ -143,7 +156,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                 val t = tm.measure(axis(v,step),st)
                 if (py(v)>t.size.height/2) drawText(t,topLeft=Offset(left-8-t.size.width,py(v)-t.size.height/2))
             }
-            ticks(x0, x1, (w / 72.dp.toPx()).toInt().coerceIn(2, 8)).let { (l, f) -> l.forEach { d -> val x = (left + (d - x0) / (x1 - x0) * w).toFloat(); val t = tm.measure(d.time().format(f), st)
+            (days?.ticks(x0,x1,(w/72.dp.toPx()).toInt().coerceIn(2,8)) ?: ticks(x0, x1, (w / 72.dp.toPx()).toInt().coerceIn(2, 8))).let { (l, f) -> l.forEach { d -> val x = (left + (d - x0) / (x1 - x0) * w).toFloat(); val t = tm.measure((days?.real(d.time().toLocalDate())?.atStartOfDay() ?: d.time()).format(f), st)
                 drawLine(c.outlineVariant, Offset(x, 0f), Offset(x, h + 6), 1f); if (track==null && x - t.size.width / 2 >= 0 && x + t.size.width / 2 <= size.width) drawText(t, topLeft = Offset(x - t.size.width / 2, h + 8)) } }
             clipRect(left, 0f, left+w, h + 2) {
                 bands.forEachIndexed { i,b ->
@@ -176,7 +189,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             val rightBar=px(at.plusDays(1))
                             val top=py(value)
                             val base=py(0.0)
-                            val tint=if(s.quartiles) oxiColor(value) else s.sleep?.get(at.plusHours(12).toLocalDate())?.let { sleepColor(it.source) } ?: s.color.copy(alpha=.78f)
+                            val tint=if(s.quartiles) oxiColors[scaleType.band(value)] else s.sleep?.get(at.plusHours(12).toLocalDate())?.let { sleepColor(it.source) } ?: s.color.copy(alpha=.78f)
                             if(value==0.0) drawLine(tint,Offset(leftBar,base-1),Offset(rightBar,base-1),2.dp.toPx())
                             else drawRect(tint,Offset(leftBar,top),Size((rightBar-leftBar-1).coerceAtLeast(1f),(base-top).coerceAtLeast(0f)))
                         }
@@ -208,14 +221,14 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         drawPath(line(smooth(run)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
                     }
                 }
-                if(quartiles) {
-                    val middle=py(OxiReference.MEDIAN)
-                    drawLine(c.onSurface.copy(alpha=.78f),Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
+                if(quartiles) scaleType.cuts.forEachIndexed { index,cut ->
+                    val middle=py(cut)
+                    drawLine(oxiColors[index+1],Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
                 }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }
         }
-        if(quartiles) OxiLegend()
+        if(quartiles) OxiLegend(scaleType)
         if (track!=null) {
             val green = if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
             val individual=track.eventTimes!=null
@@ -232,14 +245,14 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             }
             Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=green,style=MaterialTheme.typography.titleSmall)
             if(track.sleep!=null) SleepLegend()
-            selectedEvent?.let { Small("O₂-Ereignis · "+it.format(eventStamp)+(track.areas[it]?.let { z -> " · "+fmt(z,2)+" %·min" } ?: "")) }
+            selectedEvent?.let { Small("O₂-Ereignis · "+actual(it).format(eventStamp)+(track.areas[it]?.let { z -> " · "+fmt(z,2)+" %·min" } ?: "")) }
             selectedDay?.let { d ->
                 val dose = if(track.sleep!=null) track.sleep[d]?.let { fmt(it.v1!!,2)+" h · "+Sleep.detail(it) } ?: "Keine Schlafzeit" else track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else if(track.wear) "Keine Messnacht" else "Keine Planangabe"
                 val sample = pick?.second
                 val readings = if (sample==null) "" else data.mapNotNull { s ->
                     s.points.firstOrNull { it.first==sample }?.let { s.name+" "+if(it.first.toLocalDate() in s.absent) "–" else fmtShort(it.second) }
                 }.joinToString(" · ")
-                Small(listOf(if(track.alcohol) track.start(d).format(Exporter.dt)+" – "+track.start(d.plusDays(1)).format(Exporter.dt) else d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
+                Small(listOf(if(days!=null) days.real(d).format(Exporter.d) else if(track.alcohol) track.start(d).format(Exporter.dt)+" – "+track.start(d.plusDays(1)).format(Exporter.dt) else d.format(Exporter.d),dose,readings).filter { it.isNotBlank() }.joinToString(" · "))
             }
             if(track.wear && track.values.isEmpty() && track.eventTimes.orEmpty().isEmpty()) Small("Keine Messnacht in diesem Zeitraum.")
             else if (track.sleep==null && !track.wear && !track.alcohol && track.values.isEmpty()) Small("Keine eindeutige Dosis für diesen Zeitraum.")
@@ -252,7 +265,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     selectedEvent = track.eventTimes?.filter { it.sec() in view.from..view.to }
                         ?.minByOrNull { abs(it.sec()-tapped) }
                         ?.takeIf { abs(it.sec()-tapped)/view.span*(size.width-currentLeft-right)<32.dp.toPx() }
-                    selectedDay=if(individual) (selectedEvent ?: tapped.time()).plusHours(12).toLocalDate() else day
+                    selectedDay=if(days!=null) day else if(individual) (selectedEvent ?: tapped.time()).plusHours(12).toLocalDate() else day
                     pick=cur.first.asSequence().flatMap { series ->
                         series.points.asSequence().filter {
                             if(series.style==PlotStyle.DAY_BAR) tapped>=it.first.sec() && tapped<it.first.plusDays(1).sec()
@@ -276,11 +289,11 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     val t=tm.measure(axis(v,tick),st)
                     drawText(t,topLeft=Offset(left+w+5,max(0f,y(v)-t.size.height/2)))
                 }
-                val (times,format)=ticks(x0,x1,(w/72.dp.toPx()).toInt().coerceIn(2,8))
+                val (times,format)=days?.ticks(x0,x1,(w/72.dp.toPx()).toInt().coerceIn(2,8)) ?: ticks(x0,x1,(w/72.dp.toPx()).toInt().coerceIn(2,8))
                 times.forEach { time ->
                     val at=x(time)
                     drawLine(c.outlineVariant,Offset(at,0f),Offset(at,h+6),1f)
-                    val label=tm.measure(time.time().format(format),st)
+                    val label=tm.measure((days?.real(time.time().toLocalDate())?.atStartOfDay() ?: time.time()).format(format),st)
                     if(at>=label.size.width/2 && at+label.size.width/2<=size.width)
                         drawText(label,topLeft=Offset(at-label.size.width/2,h+8))
                 }
@@ -332,9 +345,9 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         }
                         if(!track.alcohol && !track.burden) drawPath(path,green,style=Stroke(2.dp.toPx()))
                     }
-                    if(track.quartiles) {
-                        val middle=y(OxiReference.MEDIAN)
-                        drawLine(c.onSurface.copy(alpha=.78f),Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
+                    if(track.quartiles) OxygenScale.HB.cuts.forEachIndexed { index,cut ->
+                        val middle=y(cut)
+                        drawLine(oxiColors[index+1],Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
                     }
                 }
             }

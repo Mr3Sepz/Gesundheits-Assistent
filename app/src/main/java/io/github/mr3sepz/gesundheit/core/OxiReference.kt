@@ -13,7 +13,7 @@ internal object OxiReference {
     fun compare(burden:Boolean,events:Boolean,filter:WearO2.Filter)=
         burden && !events && filter==WearO2.Filter.COUNTED
 
-    const val legend="Studienquartile · %·min/h · gestrichelt: Median 34,5"
+    const val legend="Studienquartile · %·min/h · gestrichelt · alle drei Quartilsgrenzen"
     val paragraphs=listOf(
         "Einordnung [1] · Die Farben vergleichen die gesamte Nacht mit 5.655 Studienteilnehmenden. Grün steht für das unterste Viertel, Rot für das oberste. Es sind keine medizinischen Grenzwerte. WearO2 misst alle 4 s, die Studie jede Sekunde. Die Werte sind nur eingeschränkt vergleichbar.",
         "Ereignisse [1] · Abfall und Wiederanstieg um jeweils mindestens 2 Prozentpunkte, ohne Mindestdauer. Nur vollständige Ereignisse innerhalb der Schlafzeit zählen. Manuelle Ausschlüsse sind möglich.",

@@ -30,7 +30,7 @@ private val wearNightKey = "" to "WEAR_NIGHT"
 private val wearEventKey = "" to "WEAR_EVENT"
 private val hbNightKey="" to "HB_NIGHT"
 private val hbEventKey="" to "HB_EVENT"
-private object Sel { var burden by mutableStateOf(false); var wearFilter by mutableStateOf(WearO2.Filter.COUNTED); var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false); var wearIndividual by mutableStateOf(false) }
+internal object Sel { var compact by mutableStateOf(false); var measure by mutableIntStateOf(0); var burden by mutableStateOf(false); var wearFilter by mutableStateOf(WearO2.Filter.COUNTED); var drug by mutableStateOf<Pair<String,String>?>(null); var cat by mutableStateOf(Cat.PRESSURE); val types = mutableStateMapOf<Cat, Set<String>>(); var days by mutableIntStateOf(30); var from by mutableStateOf(LocalDate.now().minusMonths(3)); var to by mutableStateOf(LocalDate.now()); var trend by mutableStateOf(false); var table by mutableStateOf(false); var wearIndividual by mutableStateOf(false) }
 
 @Composable
 fun AnalyseTab(s: AppState, now: LocalDateTime) {
@@ -42,11 +42,21 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val selected = Sel.types[Sel.cat]?.filter { t -> options.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else options.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
     val chosen = B12Overview.expanded(selected)
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
-    val wf=Sel.wearFilter
+    val nightMode=Sel.cat==Cat.WEAR && Sel.measure>=2 && !Sel.table
+    val wf=if(nightMode) WearO2.Filter.COUNTED else Sel.wearFilter
     val data = remember(s.entries, chosen, from, to, Sel.table,wf) { s.entries.filter {
         val date=if (!Sel.table && it.type==T.ALCOHOL) it.at.toLocalDate().plusDays(1) else it.at.toLocalDate()
         it.type in chosen && date in from..to
     }.filter { it.type!=T.WEAR || wf==WearO2.Filter.COUNTED || it.source==Oxi.SOURCE }.map { WearO2.select(it,wf) } }
+    val results=remember(s.entries,from,to,Sel.cat) {
+        if(Sel.cat!=Cat.WEAR) emptyList() else {
+            val windows=Sleep.index(s.entries)
+            s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in from..to }.map { e ->
+                val d=e.at.toLocalDate()
+                NightResult(d,Oxi.burden(e),Oxygen.read(windows[d]))
+            }.sortedBy { it.day }
+        }
+    }
     val shown = metrics.filter { it.id in chosen }
     val combinedB12 = T.VIT_B12 in chosen && T.HOLO_TC in chosen
     val choices = remember(s.plans) {
@@ -101,14 +111,14 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
             if (combinedB12) B12Info()
-            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to)
+            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact)
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
     val head: @Composable ColumnScope.() -> Unit = {
         Chips(cats.map { it.name to it.title }, setOf(Sel.cat.name)) { Sel.cat = Cat.valueOf(it) }
         if (options.size > 1) { HorizontalDivider(); Chips(options.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, selected) { t -> val n = if (t in selected) selected - t else selected + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
-        if(Sel.cat==Cat.WEAR) WearChoice(wf) { Sel.wearFilter=it }
+        if(Sel.cat==Cat.WEAR && !nightMode) WearChoice(wf) { Sel.wearFilter=it }
         Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
         if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
     }
@@ -127,9 +137,13 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                     if (id==T.VIT_B12 || id==T.HOLO_TC) rows[row].second.singleOrNull { it.type==id } else null
                 }) } }
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        view(); head(); if(Sel.cat!=Cat.WEAR && chosen.any { it!=T.ALCOHOL && it!=T.SLEEP }) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+        view(); head()
+        Toggle("Tage ohne Messwerte ausblenden",Sel.compact,"Die erste Y-Achse bestimmt die Tage für beide Diagramme. Zeitabstände werden verkürzt.") { Sel.compact=it }
+         if(Sel.cat!=Cat.WEAR && chosen.any { it!=T.ALCOHOL && it!=T.SLEEP }) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
         if(Sel.cat==Cat.WEAR) {
-            Choice("Messgröße",listOf(false to "Anzahl",true to "HBₒₓᵢ"),Sel.burden,{Sel.burden=it})
+            Choice("Messgröße",listOf(0 to "Anzahl",1 to "HBₒₓᵢ",2 to "ODI3",3 to "T90"),Sel.measure,{Sel.measure=it; Sel.burden=it==1})
+            if(results.any { it.stats==null }) Small("ODI3 und T90 fehlen für einzelne Nächte. Bei früherem Import oder geänderter Schlafzeit bitte CSV erneut importieren. Fehlende Werte zählen nicht als null.")
+            if(!nightMode)
             Choice("Darstellung",listOf(false to "Pro Nacht",true to "Einzelereignisse"),Sel.wearIndividual,{Sel.wearIndividual=it})
         }
         if (shown.any { it.kind != Kind.RESULT }) {
@@ -148,6 +162,18 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         CompositionLocalProvider(LocalCharts provides charts, LocalAnalysis provides s) {
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
+            else if(nightMode) {
+                val m=OxygenScale.entries[Sel.measure-1]
+                var info by remember { mutableStateOf(false) }
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text(m.title+" pro Nacht",Modifier.weight(1f),fontWeight=FontWeight.SemiBold)
+                    IconButton({ info=!info }) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
+                }
+                if(info) WearExplanation()
+                val points=results.mapNotNull { r -> r.value(m)?.let { r.day.atStartOfDay() to it } }
+                LineChart(listOf(Series(m.title,x.series[0],points,wear=true,quartiles=true,style=PlotStyle.DAY_BAR)),emptyList(),m.unit,false,track=track,title=m.title+" pro Nacht")
+                Small(if(m==OxygenScale.T90) "Anteil unter 90 % · gültige Messzeit" else "Abfälle je gültiger Messstunde · Aufwachdatum")
+            }
             else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0],Sel.wearIndividual,track,wf,Sel.burden)
             else if (Sel.cat == Cat.PRESSURE) {
                 val label=shown.joinToString(", ") { pressureName(it.id) }

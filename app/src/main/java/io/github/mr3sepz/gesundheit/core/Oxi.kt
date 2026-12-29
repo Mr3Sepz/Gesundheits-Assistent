@@ -96,7 +96,13 @@ object Oxi {
             }
             attrs[start.toString()]="F2|$auto||$auto|$end|$area\n\n$summary"
         }
-        return Entry(type=T.WEAR,at=day.atStartOfDay(),v1=attrs.size.toDouble(),attrs=attrs,source=SOURCE)
+        return Entry(type=T.WEAR,at=day.atStartOfDay(),v1=attrs.size.toDouble(),attrs=attrs,source=SOURCE).also { entry ->
+            val noon=day.minusDays(1).atTime(12,0)
+            entry.importOxygen=IntArray(samples.size) { i ->
+                val s=samples[i]
+                java.time.Duration.between(noon,s.time).seconds.toInt()*128+(s.o ?: 0)
+            }
+        }
     }
     fun rate(key:String,v:String,sleep:Entry,choice:Grade?):String {
         val h=v.substringBefore('\n').split('|').toMutableList()

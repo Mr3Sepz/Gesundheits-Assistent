@@ -14,6 +14,20 @@ import java.io.File
 import java.time.*
 
 class AnalysisTest {
+    @Test fun nightReports() {
+        val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        for(n in listOf(1,30,31,365)) {
+            val rows=List(n) { NightResult(d.plusDays(it.toLong()),it.toDouble(),Oxygen(3600,12,89,5)) }
+            val bytes=OxygenPdf.render(rows,d,rows.last().day,n==30)
+            val file=File(ctx.cacheDir,"test-oxygen.pdf").apply { writeBytes(bytes) }
+            PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { doc ->
+                assertEquals(2,doc.pageCount)
+                repeat(2) { i -> doc.openPage(i).use { it.render(Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888),null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } }
+            }
+            assertTrue(bytes.toString(Charsets.ISO_8859_1).contains("/Annots"))
+            file.delete()
+        }
+    }
     private val d=LocalDate.of(2035,5,4)
     private val a=d.atStartOfDay()
     private val rules=BpRules(skipFlagged=true,weighted24h=true)

@@ -216,8 +216,9 @@ fun ImportPage(s: AppState) {
                     Small(item.at.format(dDate)+" · "+(old?.let { fmt(it.v1 ?: 0.0)+" → " } ?: "")+
                         fmt(result.v1 ?: 0.0)+" gewertet · "+(result.attrs.size-result.v1!!.toInt())+" nicht gewertet")
                     Oxi.burden(result)?.let { Small("HBₒₓᵢ · "+fmt(it,2)+" %·min/h") }
+                    Oxygen.compute(item,window ?: known[day] ?: Sleep.preset(day,s.config.rules))?.let { Small("ODI3 · "+fmt(it.odi,2)+" /h  ·  T90 · "+fmt(it.t90,3)+" %") }
                 }
-                Small("Gespeichert werden Schlafzeit, Aufzeichnungsgrenzen und Ereignisdetails. Keine vollständigen Messreihen.")
+                Small("Gespeichert werden Schlafzeit, Aufzeichnungsgrenzen, Nachtstatistik und Ereignisdetails. Keine vollständigen Messreihen.")
                 fun saveWear() {
                     if(busy) return
                     replaceWear=false; busy=true

@@ -47,6 +47,7 @@ internal object AnalysisPdf {
         val factor=min(1.0,137.0/max(1.0,Color.red(c)*.30+Color.green(c)*.59+Color.blue(c)*.11))
         return Color.rgb((Color.red(c)*factor).toInt(),(Color.green(c)*factor).toInt(),(Color.blue(c)*factor).toInt())
     }
+    private fun metric(c:PrintChart)=OxygenScale.entries.firstOrNull { c.title.startsWith(it.title) } ?: OxygenScale.HB
     private fun block(c:PrintChart,stats:Boolean):Block {
         val rows=mutableListOf<Row>()
         fun add(t:String,p:Paint=pen(),dot:Int?=null) {
@@ -54,7 +55,7 @@ internal object AnalysisPdf {
         }
         add(c.title+"  ("+c.unit+")",pen(13f,ink,true))
         val window=c.view.from..c.view.to
-        add("Zeitachse  "+c.view.from.time().format(Exporter.dt)+" – "+c.view.to.time().format(Exporter.dt))
+        if(c.days!=null) add("Zeitachse ohne leere Tage · erste Y-Achse bestimmt die Auswahl") else add("Zeitachse  "+c.view.from.time().format(Exporter.dt)+" – "+c.view.to.time().format(Exporter.dt))
         c.series.groupBy { it.name }.forEach { (name,list) ->
             val s=list.first()
             val values=list.flatMap { it.points }.filter { (t,_) ->
@@ -88,9 +89,10 @@ internal object AnalysisPdf {
             if(sleep.values.any { it.source==Sleep.DEFAULT }) add(Sleep.WARNING)
         }
         if(c.series.any { it.quartiles } || t?.quartiles==true) {
-            add(OxiReference.legend,pen(10f,ink,true))
-            OxiReference.labels.forEachIndexed { i,label ->
-                add(label+" · "+listOf("unterstes Viertel","zweites Viertel","drittes Viertel","oberstes Viertel")[i],pen(),oxiColors[i].toArgb())
+            val m=if(c.series.any { it.quartiles }) metric(c) else OxygenScale.HB
+            add(m.title+" · gestrichelte Farbschwellen",pen(10f,ink,true))
+            m.labels.forEachIndexed { i,label ->
+                add(label+" "+m.unit,pen(),oxiColors[i].toArgb())
             }
         }
         if(c.series.any { it.wear } || t?.wear==true) add("Studienvergleich · keine klinischen Grenzwerte oder Schlafapnoe-Diagnose")
@@ -113,7 +115,7 @@ internal object AnalysisPdf {
                     g.drawText(from.format(dDate)+" – "+to.format(dDate),34f,60f,pen(11f))
                     g.drawLine(34f,69f,561f,69f,pen(color=grid))
                     g.drawLine(34f,792f,561f,792f,pen(color=grid))
-                    g.drawText("Gesundheits-Assistent  ·  Erstellt am "+LocalDate.now().format(dDate),34f,811f,pen())
+                    g.drawText("Gesundheits-Assistent (${io.github.mr3sepz.gesundheit.BuildConfig.VERSION_NAME})  ·  Erstellt am "+LocalDate.now().format(dDate),34f,811f,pen())
                     g.drawText("Seite $number",508f,811f,pen())
                     draw(g)
                 } finally { doc.finishPage(page) }
@@ -205,10 +207,10 @@ internal object AnalysisPdf {
             }
             value+=step
         }
-        val (times,format)=ticks(v.from,v.to,6)
+        val (times,format)=c.days?.ticks(v.from,v.to,6) ?: ticks(v.from,v.to,6)
         var last=0f
         for(t in times) {
-            val label=t.time().format(format)
+            val label=(c.days?.real(t.time().toLocalDate())?.atStartOfDay() ?: t.time()).format(format)
             val width=p.measureText(label)
             val a=(x(t)-width/2).coerceIn(l-width/2,r-width)
             if(a<last+6) continue
@@ -263,7 +265,7 @@ internal object AnalysisPdf {
                     if(t.toLocalDate() in s.absent) continue
                     if(s.style==PlotStyle.DAY_BAR) {
                         val source=s.sleep?.get(t.plusHours(12).toLocalDate())?.source
-                        bar(t,z,if(s.quartiles) oxiColor(z).toArgb() else source?.let { sleepColor(it).toArgb() } ?: color)
+                        bar(t,z,if(s.quartiles) oxiColors[metric(c).band(z)].toArgb() else source?.let { sleepColor(it).toArgb() } ?: color)
                     } else if(t.sec() in v.from..v.to) {
                         val a=x(t.sec())
                         if(s.style==PlotStyle.EVENT) stroke(a,y(0.0),a,y(z),color)
@@ -294,8 +296,8 @@ internal object AnalysisPdf {
             }
         }
         if(if(secondary) c.track?.quartiles==true else c.series.any { it.quartiles }) {
-            val mid=y(OxiReference.MEDIAN)
-            stroke(l,mid,r,mid,ink,true,1f)
+            val m=if(secondary) OxygenScale.HB else metric(c)
+            m.cuts.forEachIndexed { i,z -> stroke(l,y(z),r,y(z),oxiColors[i+1].toArgb(),true,1f) }
         }
         g.restore()
     }

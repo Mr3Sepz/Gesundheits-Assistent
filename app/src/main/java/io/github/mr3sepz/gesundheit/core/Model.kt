@@ -17,6 +17,7 @@ data class Entry(
     val source: String = "",
 ) {
     /** Von der App berechnet (nicht gemessen, nicht eingetippt). */
+    internal var importOxygen: IntArray? = null // Nur bis zur Übernahme. Kein Bestandteil von copy, SQLite oder Backup.
     val calculated get() = attrs["calc"] == "1"
     val pending get() = type == T.MED && attrs["status"] == Med.SCHEDULED
 }

@@ -90,6 +90,10 @@ Für aktuelle Auswertungen bis heute erweitert die App je Quelle das Zeitfenster
 
 Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben getrennt. Automatisch abgeleitete Mittel und einzelne Nachtmessungen zählen nicht erneut. Die Fenster und die Zehn-Tage-Regel sind Auswahlhilfen der App. Die Verwendung von Heimmessungen ist keine validierte Umrechnung in Praxiswerte.
 
+## WearO2 · Studienvergleich ab 1.11.1
+
+Bei „Alle gewerteten“ zeigt die gesamte HBₒₓᵢ je Nacht auf beiden Achsen die Quartile aus Tabelle 1 (Esmaeili et al., PMID 37531573). Grenzwerte der Farbstufen sind 21,7, 34,5 und 53,8 %·min/h. Die gestrichelte Linie markiert den Median. Die Farben dienen der statistischen Orientierung. Für Teilgruppen und Einzelabfälle entfällt der Vergleich. Auswertungs-PDFs mit WearO2 enthalten eine gemeinsame Methodenseite mit Quellen, unabhängig vom geöffneten Infofeld.
+
 ## WearO2 · Ordnerimport und HBₒₓᵢ
 
 - Unter **Daten → Tabelle importieren → Ordner auswählen** alle WearO2-CSV-Dateien direkt im Ordner prüfen. Unterordner werden ausgelassen. Android- und iOS-Exporte dürfen gemischt sein.

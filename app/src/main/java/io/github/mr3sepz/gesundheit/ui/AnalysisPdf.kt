@@ -66,7 +66,7 @@ internal object AnalysisPdf {
                 values.isEmpty() -> " · keine Werte im Ausschnitt"
                 else -> " · Ø ${fmtShort(values.average())} · Min ${fmtShort(values.min())} · Max ${fmtShort(values.max())} · n = ${values.size}"
             }
-            add(name+(if(s.hollow) " (gestrichelt)" else "")+info,pen(),s.printColor())
+            add(name+(if(s.hollow) " (gestrichelt)" else "")+info,pen(),if(s.quartiles) null else s.printColor())
         }
         if(c.refs.isNotEmpty()) add("Referenzlinien  "+c.refs.joinToString(" · ") { it.label })
         if(c.bands.any { it.high!=null || it.low!=null }) add("Grün hinterlegt · Referenzbereich"+if(c.join) " für gemessenes Gesamt-B12" else "")
@@ -87,7 +87,13 @@ internal object AnalysisPdf {
             add("Schlafdauer nach Aufwachdatum · Mint = Voreinstellung · Hellblau = Oxymeter · Blau = manuell")
             if(sleep.values.any { it.source==Sleep.DEFAULT }) add(Sleep.WARNING)
         }
-        if(c.title.contains("O₂") || t?.wear==true) add("Experimentelle Beobachtung · keine Schlafapnoe-Diagnostik")
+        if(c.series.any { it.quartiles } || t?.quartiles==true) {
+            add(OxiReference.legend,pen(10f,ink,true))
+            OxiReference.labels.forEachIndexed { i,label ->
+                add(label+" · "+listOf("unterstes Viertel","zweites Viertel","drittes Viertel","oberstes Viertel")[i],pen(),oxiColors[i].toArgb())
+            }
+        }
+        if(c.series.any { it.wear } || t?.wear==true) add("Studienvergleich · keine klinischen Grenzwerte oder Schlafapnoe-Diagnose")
         return Block(c,rows)
     }
 
@@ -124,6 +130,29 @@ internal object AnalysisPdf {
                         g.drawLine(34f,TOP+h+10,561f,TOP+h+10,pen(color=grid))
                         drawBlock(g,b,TOP+h+20,HEIGHT-h-20)
                         i++
+                    }
+                }
+            }
+            if(charts.any { c -> c.series.any { it.wear } || c.track?.wear==true }) {
+                val info=buildList<Row> {
+                    fun paragraph(text:String,size:Float=11f,bold:Boolean=false) {
+                        val paint=pen(size,ink,bold)
+                        wrap(text,paint).forEach { add(Row(it,paint)) }
+                        add(Row("",pen(4f)))
+                    }
+                    OxiReference.paragraphs.forEach { paragraph(it) }
+                    paragraph("Quellen",12f,true)
+                    OxiReference.sources.forEach { paragraph(it,10f) }
+                }
+                var pos=0
+                while(pos<info.size) page("WearO2 · Methode und Quellen") { g ->
+                    var y=TOP
+                    while(pos<info.size) {
+                        val row=info[pos]
+                        if(y+row.height>TOP+HEIGHT) break
+                        g.drawText(row.text,34f,y-row.paint.ascent(),row.paint)
+                        y+=row.height
+                        pos++
                     }
                 }
             }
@@ -234,7 +263,7 @@ internal object AnalysisPdf {
                     if(t.toLocalDate() in s.absent) continue
                     if(s.style==PlotStyle.DAY_BAR) {
                         val source=s.sleep?.get(t.plusHours(12).toLocalDate())?.source
-                        bar(t,z,source?.let { sleepColor(it).toArgb() } ?: color)
+                        bar(t,z,if(s.quartiles) oxiColor(z).toArgb() else source?.let { sleepColor(it).toArgb() } ?: color)
                     } else if(t.sec() in v.from..v.to) {
                         val a=x(t.sec())
                         if(s.style==PlotStyle.EVENT) stroke(a,y(0.0),a,y(z),color)
@@ -252,7 +281,7 @@ internal object AnalysisPdf {
                 val b=x(at.plusDays(1).sec())
                 when {
                     t.sleep!=null -> bar(at,z,sleepColor(t.sleep.getValue(day).source).toArgb())
-                    t.alcohol || t.burden -> bar(at,z,green)
+                    t.alcohol || t.burden -> bar(at,z,if(t.quartiles) oxiColor(z).toArgb() else green)
                     t.wear -> {
                         t.values[day.minusDays(1)]?.let { stroke(x(at.minusDays(1).sec()),y(it),a,y(z),green) }
                         dot(a,y(z),green)
@@ -263,6 +292,10 @@ internal object AnalysisPdf {
                     }
                 }
             }
+        }
+        if(if(secondary) c.track?.quartiles==true else c.series.any { it.quartiles }) {
+            val mid=y(OxiReference.MEDIAN)
+            stroke(l,mid,r,mid,ink,true,1f)
         }
         g.restore()
     }

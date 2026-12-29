@@ -21,7 +21,7 @@ import kotlin.math.*
 
 enum class PlotStyle { LINE, DAY_BAR, EVENT, POINTS }
 
-data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE, val sleep:Map<LocalDate,Entry>?=null, val pressure:String?=null)
+data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE, val sleep:Map<LocalDate,Entry>?=null, val pressure:String?=null, val wear:Boolean=false, val quartiles:Boolean=false)
 internal val Series.average get() = pressure!=null && pressure!=T.PRESS
 
 // Erst an fehlenden Kalendertagen trennen, dann jeden Abschnitt einzeln glätten.
@@ -57,6 +57,7 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false, title:String = "") {
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
+    val quartiles=data.any { it.quartiles }
     val bars=data.any { it.style==PlotStyle.DAY_BAR }
     val precise=data.any { it.style==PlotStyle.EVENT } || track?.eventTimes!=null
     val minimum=if(precise) 60.0 else Viewport.MIN_SPAN
@@ -81,6 +82,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
         b.low?.let { y0 = min(y0,it); y1=max(y1,it) }
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
     }
+    if(quartiles) y1=max(y1,OxiReference.MEDIAN)
     if(bars || data.any { it.style==PlotStyle.EVENT }) y0=min(0.0,y0)
     if (y1 - y0 < 1e-9) { y0 -= 1; y1 += 1 }; var step = niceStep(y1 - y0, 5); y0 = floor(y0 / step - 0.2) * step; y1 = ceil(y1 / step + 0.2) * step
     val signed=data.any { it.signed || it.points.any { p -> p.second<0 } }
@@ -94,7 +96,8 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
-    val limit=if(track?.eventTimes!=null) (track.areas.values.maxOrNull() ?: 1.0).coerceAtLeast(.01) else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
+    val rawLimit=if(track?.eventTimes!=null) (track.areas.values.maxOrNull() ?: 1.0).coerceAtLeast(.01) else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
+    val limit=if(track?.quartiles==true) max(rawLimit,OxiReference.MEDIAN) else rawLimit
     RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints))
     Column(modifier) {
         if(data.any { it.sleep!=null }) SleepLegend()
@@ -173,8 +176,9 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             val rightBar=px(at.plusDays(1))
                             val top=py(value)
                             val base=py(0.0)
-                            if(value==0.0) drawLine(s.color,Offset(leftBar,base-1),Offset(rightBar,base-1),2.dp.toPx())
-                            else drawRect(s.sleep?.get(at.plusHours(12).toLocalDate())?.let { sleepColor(it.source) } ?: s.color.copy(alpha=.78f),Offset(leftBar,top),Size((rightBar-leftBar-1).coerceAtLeast(1f),(base-top).coerceAtLeast(0f)))
+                            val tint=if(s.quartiles) oxiColor(value) else s.sleep?.get(at.plusHours(12).toLocalDate())?.let { sleepColor(it.source) } ?: s.color.copy(alpha=.78f)
+                            if(value==0.0) drawLine(tint,Offset(leftBar,base-1),Offset(rightBar,base-1),2.dp.toPx())
+                            else drawRect(tint,Offset(leftBar,top),Size((rightBar-leftBar-1).coerceAtLeast(1f),(base-top).coerceAtLeast(0f)))
                         }
                         return@forEach
                     }
@@ -204,9 +208,14 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         drawPath(line(smooth(run)), s.color, style = Stroke(3.dp.toPx(), join = StrokeJoin.Round))
                     }
                 }
+                if(quartiles) {
+                    val middle=py(OxiReference.MEDIAN)
+                    drawLine(c.onSurface.copy(alpha=.78f),Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
+                }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }
         }
+        if(quartiles) OxiLegend()
         if (track!=null) {
             val green = if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
             val individual=track.eventTimes!=null
@@ -312,8 +321,9 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             if (value==null) { connected=false; continue }
                             val b=x(track.start(day).sec())
                             if(track.alcohol || track.burden) {
-                                if(value==0.0) drawLine(green,Offset(a,y(0.0)-1),Offset(b,y(0.0)-1),2.dp.toPx())
-                                else drawRect(green.copy(alpha=.78f),Offset(a,y(value)),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-y(value)).coerceAtLeast(0f)))
+                                val tint=if(track.quartiles) oxiColor(value) else green.copy(alpha=.78f)
+                                if(value==0.0) drawLine(tint,Offset(a,y(0.0)-1),Offset(b,y(0.0)-1),2.dp.toPx())
+                                else drawRect(tint,Offset(a,y(value)),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-y(value)).coerceAtLeast(0f)))
                             } else {
                                 if (connected) path.lineTo(a,y(value)) else path.moveTo(a,y(value))
                                 path.lineTo(b,y(value))
@@ -322,8 +332,13 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         }
                         if(!track.alcohol && !track.burden) drawPath(path,green,style=Stroke(2.dp.toPx()))
                     }
+                    if(track.quartiles) {
+                        val middle=y(OxiReference.MEDIAN)
+                        drawLine(c.onSurface.copy(alpha=.78f),Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
+                    }
                 }
             }
+            if(track.quartiles) OxiLegend()
             Small(when {
                 track.sleep!=null -> "Balken nach Aufwachdatum · Lücke = keine Angabe"
                 track.alcohol -> "12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei"

@@ -1,5 +1,11 @@
 package io.github.mr3sepz.gesundheit.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import io.github.mr3sepz.gesundheit.core.OxiReference
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
@@ -24,10 +30,26 @@ internal fun wearColor(g:WearO2.Grade):Color {
 @Composable
 internal fun WearExplanation() {
     Panel("Experimentelles Monitoring") {
-        Small("HBₒₓᵢ · In Anlehnung an die Studie von 2023 (PMID 37531573). Ein Abfall und Wiederanstieg um jeweils mindestens 2 Prozentpunkte bilden ein Ereignis. Puls und Dauer sind keine Ausschlusskriterien.")
-        Small("Die App richtet die Kurven am Tiefpunkt aus und sucht beidseits Hochpunkte der mittleren Nachtkurve (je maximal 60 s). Sie summiert die Fläche unter dem jeweiligen Ausgangsniveau innerhalb des Fensters und des Ereignisses. Pro Nacht wird durch die eingetragene Schlafzeit in Stunden geteilt. Messlücken können den Wert unterschätzen.")
-        Small("Unter 40 % oder bei Messlücken wird getrennt. Abfälle ab 6 Punkten in 4 s unterbrechen die Messreihe. Eigene experimentelle Schwelle in Anlehnung an Andrés-Blanco et al. (2017, PMC5703515), dort Änderungen ab 4 Punkten pro Sekunde.")
-        Small("Mit Pulsbeteiligung ab +6/min in Anlehnung an Ayappa et al. (2005, PMID 15716216). Eigene Näherung: Median der fünf Werte vor dem Abfall, Maximum ab Abfallbeginn im Fenster −20 bis +8 s um das erste Minimum. Bei fehlender Referenz bleibt der Puls unklassifiziert.")
-        Small("Nur vollständige Ereignisse in der Schlafzeit zählen. Manuelle Ausschlüsse sind möglich. Die Methode ist für WearO2 nicht klinisch validiert. Eine Schlafapnoe lässt sich damit weder feststellen noch ausschließen.")
+        OxiReference.paragraphs.forEach { Small(it) }
+        Small("Quellen")
+        OxiReference.sources.forEach { Small(it) }
+    }
+}
+
+internal val oxiColors=listOf(Color(0xFF43956C),Color(0xFFA8B94F),Color(0xFFE29548),Color(0xFFCB6262))
+internal fun oxiColor(value:Double)=oxiColors[OxiReference.band(value)]
+
+@Composable
+internal fun OxiLegend() {
+    Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Small(OxiReference.legend)
+        for(i in 0..2 step 2) Row(Modifier.fillMaxWidth()) {
+            for(k in i..i+1) Row(Modifier.weight(1f),verticalAlignment=Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).background(oxiColors[k]))
+                Spacer(Modifier.width(6.dp))
+                Small(OxiReference.labels[k])
+            }
+        }
+        Small("Statistischer Vergleich · keine medizinischen Grenzwerte")
     }
 }

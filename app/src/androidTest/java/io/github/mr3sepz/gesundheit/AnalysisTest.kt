@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.ui.*
@@ -58,6 +59,12 @@ class AnalysisTest {
                             page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                             for(y in 0 until 842) for(x in listOf(10,584)) assertEquals(-1,b.getPixel(x,y))
                             assertTrue((80..780).any { y -> (34..560).any { x -> b.getPixel(x,y)!=-1 } })
+                            if(i==0 && plots.first().series.first().quartiles) {
+                                for(tint in oxiColors) {
+                                    val rgb=tint.toArgb()
+                                    assertTrue("Fehlende Balkenfarbe $rgb",(90..550).any { x -> b.getPixel(x,735)==rgb })
+                                }
+                            }
                             b.recycle()
                         } finally { page.close() }
                     }
@@ -66,6 +73,15 @@ class AnalysisTest {
             } finally { file.delete() }
         }
         assertEquals(2,checkPdf(List(3) { chart }))
+        val values=listOf(15.0,25.0,40.0,60.0)
+        val hb=chart.copy(title="HBₒₓᵢ",unit="%·min/h",upper=Viewport(0.0,70.0),trend=false,
+            series=listOf(Series("HBₒₓᵢ",Color.Blue,values.mapIndexed { i,z -> a.plusDays(i.toLong()) to z },
+                style=PlotStyle.DAY_BAR,wear=true,quartiles=true)))
+        assertEquals(2,checkPdf(listOf(hb),stats=false))
+        val lower=chart.copy(track=DoseTrack("O₂","%·min/h",d,d.plusDays(3),
+            values.mapIndexed { i,z -> d.plusDays(i.toLong()) to z }.toMap(),wear=true,burden=true,quartiles=true),
+            lower=Viewport(0.0,70.0))
+        assertEquals(2,checkPdf(listOf(lower)))
         val tall=chart.copy(series=List(8) { s.copy(name="Lange Bezeichnung ".repeat(6)+it) },
             track=DoseTrack("Beispiel","mg",d,d.plusDays(2),mapOf(d to 4.0)))
         assertEquals(2,checkPdf(listOf(tall,tall)))

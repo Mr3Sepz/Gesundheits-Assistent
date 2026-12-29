@@ -92,7 +92,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                         .filter { it>=(if(T.SLEEP in chosen || T.ALCOHOL in chosen) start.minusDays(1).atTime(12,0) else start.atStartOfDay()) && it<end }
                 } else null
                 DoseTrack("O₂",if(hb) "%·min/h" else "Ereignisse",start,last,values,wear=true,eventTimes=events,wearLabel=wf.label,
-                    burden=hb,areas=if(hb && events!=null) Oxi.bars(nights).toMap() else emptyMap())
+                    burden=hb,quartiles=OxiReference.compare(hb,events!=null,wf),areas=if(hb && events!=null) Oxi.bars(nights).toMap() else emptyMap())
             } else PlanView.track(s.plans,name,unit,if(T.WEAR in chosen) start.minusDays(1) else start,to)
         }
     }
@@ -280,7 +280,7 @@ internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Co
         }
         val title=if(individual) "HBₒₓᵢ · Ereignisfläche" else "HBₒₓᵢ/Nacht"
         if(points.isEmpty()) Small("Keine passenden HBₒₓᵢ-Daten. Ältere Nächte bitte erneut importieren.")
-        else LineChart(listOf(Series(title,tone,points,style=if(individual) PlotStyle.EVENT else PlotStyle.DAY_BAR)),emptyList(),
+        else LineChart(listOf(Series(title,tone,points,wear=true,quartiles=OxiReference.compare(true,individual,filter),style=if(individual) PlotStyle.EVENT else PlotStyle.DAY_BAR)),emptyList(),
             if(individual) "%·min" else "%·min/h",false,track=track,title=title+" · "+filter.label)
         Small(if(individual) "Balkenhöhe = Fläche des einzelnen Abfalls ab Ereignisbeginn." else "Summe der Flächen je Schlafstunde · Aufwachdatum")
         return
@@ -290,15 +290,15 @@ internal fun WearChart(entries:List<Entry>,color:androidx.compose.ui.graphics.Co
         if(individual) {
             val marks=WearO2.eventTimes(entries,filter).map { it to 1.0 }
             val empty=entries.filter { it.v1==0.0 }.map { it.at to 0.0 }
-            listOf(Series("O₂-Einzelereignis",tone,marks,style=PlotStyle.EVENT),
-                Series("Messnacht ohne Ereignis",tone,empty,style=PlotStyle.EVENT))
+            listOf(Series("O₂-Einzelereignis",tone,marks,wear=true,style=PlotStyle.EVENT),
+                Series("Messnacht ohne Ereignis",tone,empty,wear=true,style=PlotStyle.EVENT))
         } else {
         val parts=mutableListOf<MutableList<Pair<LocalDateTime,Double>>>()
         for(e in entries.sortedBy { it.at }) {
             if(parts.lastOrNull()?.lastOrNull()?.first?.plusDays(1)!=e.at) parts.add(mutableListOf())
             parts.last().add(e.at to e.v1!!)
         }
-        parts.map { Series("WearO2",tone,it) }
+        parts.map { Series("WearO2",tone,it,wear=true) }
         }
     }
     LineChart(segments,emptyList(),"Ereignisse",false,track=track,title=(if(individual) "O₂-Einzelereignisse" else "O₂-Ereignisse/Nacht")+" · "+filter.label)

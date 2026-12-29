@@ -24,10 +24,10 @@ internal fun wearColor(g:WearO2.Grade):Color {
 @Composable
 internal fun WearExplanation() {
     Panel("Experimentelles Monitoring") {
-        Small("Filter E · Die Sättigung muss um mindestens 4 Prozentpunkte gegenüber dem Median der vorigen zwei Minuten fallen. Die Zeit zählt ab 2 Punkten Abfall bis zur Erholung auf höchstens einen Punkt unter dem Ausgangswert. Der gesamte Verlauf muss mindestens 24 Sekunden dauern und in der Schlafzeit liegen.")
-        Small("Der höchste Puls von 20 Sekunden vor bis 8 Sekunden nach dem ersten Sauerstofftief muss mindestens 15 % über dem Vergleichswert liegen. Dieser ist der Median 90 bis 30 Sekunden vor Beginn. Das Fenster berücksichtigt die verzögerte Sauerstoffmessung am Finger.")
-        Small("Besonders auffällig bei mindestens zwei Merkmalen · Tiefpunkt bei 91 % oder tiefer, Dauer ab 40 Sekunden, Pulsanstieg ab 25 %. Sonst auffällig. Beide Gruppen zählen.")
-        Small("Unter 93 % bleiben auch nicht gewertete Fälle zur Kontrolle sichtbar. Messlücken trennen die Abschnitte. Bewegung ist Zusatzinformation. Manuelle Bewertungen gelten innerhalb der Schlafzeit.")
-        Small("Die Nacht zählt zum Aufwachdatum. Ältere Importe ohne Messabschnitte bitte für Filter E neu importieren. Die Anzeige dient der persönlichen Beobachtung. Sie kann Schlafapnoe weder feststellen noch ausschließen.")
+        Small("HBₒₓᵢ · In Anlehnung an die Studie von 2023 (PMID 37531573). Ein Abfall und Wiederanstieg um jeweils mindestens 2 Prozentpunkte bilden ein Ereignis. Puls und Dauer sind keine Ausschlusskriterien.")
+        Small("Die App richtet die Kurven am Tiefpunkt aus und sucht beidseits Hochpunkte der mittleren Nachtkurve (je maximal 60 s). Sie summiert die Fläche unter dem jeweiligen Ausgangsniveau innerhalb des Fensters und des Ereignisses. Pro Nacht wird durch die eingetragene Schlafzeit in Stunden geteilt. Messlücken können den Wert unterschätzen.")
+        Small("Unter 40 % oder bei Messlücken wird getrennt. Abfälle ab 6 Punkten in 4 s unterbrechen die Messreihe. Eigene experimentelle Schwelle in Anlehnung an Andrés-Blanco et al. (2017, PMC5703515), dort Änderungen ab 4 Punkten pro Sekunde.")
+        Small("Mit Pulsbeteiligung ab +6/min in Anlehnung an Ayappa et al. (2005, PMID 15716216). Eigene Näherung: Median der fünf Werte vor dem Abfall, Maximum ab Abfallbeginn im Fenster −20 bis +8 s um das erste Minimum. Bei fehlender Referenz bleibt der Puls unklassifiziert.")
+        Small("Nur vollständige Ereignisse in der Schlafzeit zählen. Manuelle Ausschlüsse sind möglich. Die Methode ist für WearO2 nicht klinisch validiert. Eine Schlafapnoe lässt sich damit weder feststellen noch ausschließen.")
     }
 }

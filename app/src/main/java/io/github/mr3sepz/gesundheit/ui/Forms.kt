@@ -375,22 +375,23 @@ internal fun WearNight(e:Entry,initial:WearO2.Filter=WearO2.Filter.ALL) {
     }
     Page("WearO2 · "+e.at.format(dDate),nav::back) {
         Row(verticalAlignment=Alignment.CenterVertically) {
-            Text("Alarmnahe O₂-Ereignisse · "+(e.v1 ?: 0.0).toInt(),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
+            Text("O₂-Ereignisse · "+(e.v1 ?: 0.0).toInt(),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
             IconButton({info=!info}) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
         }
         if(info) WearExplanation()
-        if(e.source!="WearO2 E1") Small("Frühere Filterregel · Für eine neue Bewertung bitte die Originaldatei erneut importieren.")
+        Oxi.burden(e)?.let { Small("HBₒₓᵢ · "+fmt(it,2)+" %·min/h") }
+        if(e.source!=Oxi.SOURCE) Small("Frühere Filterregel · Für eine neue Bewertung bitte die Originaldatei erneut importieren.")
         WearChoice(filter,true) { filter=it }
-        val visible=WearO2.select(e,filter)
+        val visible=if(e.source!=Oxi.SOURCE && filter in listOf(WearO2.Filter.HIGH,WearO2.Filter.NORMAL)) e.copy(attrs=emptyMap()) else WearO2.select(e,filter)
         if(visible.attrs.isEmpty()) Small("Keine passenden Messabschnitte.")
         visible.attrs.toSortedMap().forEach { (key,value) ->
             val g=WearO2.grade(value)
             val detail=WearO2.detail(value)
             Panel(if(WearO2.modern(value)) LocalDateTime.parse(key).format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) else "Früherer Eintrag") {
-                Text(g.label,color=wearColor(g),fontWeight=FontWeight.Bold)
+                Text(if(e.source!=Oxi.SOURCE && g!=WearO2.Grade.OUT) "Frühere Filterregel" else g.label,color=wearColor(g),fontWeight=FontWeight.Bold)
                 Text(detail)
-                if(WearO2.modern(value)) {
-                    val options=listOf("" to "Automatisch")+WearO2.Grade.entries.filter { it!=WearO2.Grade.OLD }.map {
+                if(value.startsWith("F2|")) {
+                    val options=listOf("" to "Automatisch")+WearO2.Grade.entries.filter { it!=WearO2.Grade.OLD && it!=WearO2.Grade.UNKNOWN }.map {
                         it.name to if(it==WearO2.Grade.OUT) "Fehlalarm" else it.label
                     }
                     Choice("Bewertung",options,WearO2.manual(value)?.name.orEmpty(),{ v ->

@@ -77,6 +77,7 @@ internal object AnalysisPdf {
         if(t!=null) add("Untere Achse · "+when {
             t.sleep!=null -> "Schlafdauer (h)"
             t.alcohol -> "Alkohol (g/Tag), 12–12 Uhr"
+            t.burden -> if(t.eventTimes!=null) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
             t.eventTimes!=null -> "O₂-Einzelereignisse"
             t.wear -> "O₂-Ereignisse/Nacht"
             else -> "Tagesdosis laut Plan · ${t.name} (${t.unit})"
@@ -244,14 +245,14 @@ internal object AnalysisPdf {
         } else {
             val t=checkNotNull(c.track)
             if(t.eventTimes!=null) t.eventTimes.filter { it.sec() in v.from..v.to }.forEach {
-                stroke(x(it.sec()),y(0.0),x(it.sec()),y(1.0),green)
+                stroke(x(it.sec()),y(0.0),x(it.sec()),y(t.areas[it] ?: 1.0),green)
             } else for((day,z) in t.values.toSortedMap()) {
                 val at=t.start(day)
                 val a=x(at.sec())
                 val b=x(at.plusDays(1).sec())
                 when {
                     t.sleep!=null -> bar(at,z,sleepColor(t.sleep.getValue(day).source).toArgb())
-                    t.alcohol -> bar(at,z,green)
+                    t.alcohol || t.burden -> bar(at,z,green)
                     t.wear -> {
                         t.values[day.minusDays(1)]?.let { stroke(x(at.minusDays(1).sec()),y(it),a,y(z),green) }
                         dot(a,y(z),green)

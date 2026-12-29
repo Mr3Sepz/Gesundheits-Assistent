@@ -85,7 +85,10 @@ fun ImportPage(s: AppState) {
     var nights by remember { mutableStateOf<List<Entry>?>(null) }
     var replaceWear by remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf<Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>>(emptyMap()) }
+    var report by remember { mutableStateOf<String?>(null) }
+    var overwrite by remember { mutableStateOf(false) }
     fun pick(u: Uri) {
+        report=null; overwrite=false
         busy=true
         bytes=null
         table=null
@@ -106,6 +109,21 @@ fun ImportPage(s: AppState) {
                 if(b!=null) {
                     file = ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "Tabelle"; bytes = b; load(b) } } catch (x: Exception) { err = x.message ?: "Die Datei lässt sich nicht öffnen." }; busy = false } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) pick(u) }
+    val directory=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if(uri!=null) {
+            busy=true; bytes=null; table=null; nights=null; replaceWear=false
+            done=null; err=null; report=null; overwrite=false
+            scope.launch {
+                try {
+                    val (summary,scan)=withContext(Dispatchers.IO) { wearFolder(ctx,uri) }
+                    report=summary
+                    bounds=scan.second
+                    nights=scan.first.takeIf { it.isNotEmpty() }
+                } catch(e:Exception) { err="Ordnerimport fehlgeschlagen · ${e.message}" }
+                finally { busy=false }
+            }
+        }
+    }
     LaunchedEffect(Shared.uri) { Shared.uri?.let { Shared.uri = null; done = null; pick(it) } }
     val profileFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch { try { val n = withContext(Dispatchers.IO) { ImportProfile.fromJson(Json.obj(String(Backup.read(ctx, u)))) }; Store.config { c -> c.copy(profiles = c.profiles.filter { it.name != n.name } + n) }; done = "Profil „${n.name}“ hinzugefügt." } catch (x: Exception) { err = "Das ist kein Importprofil." } } }
     val t = table; val res = remember(t, p, s.entries) { if (t == null || p.maps.isEmpty()) null else runCatching { Importer.run(t, p, s.entries) } }; val r = res?.getOrNull()
@@ -165,13 +183,27 @@ fun ImportPage(s: AppState) {
         Text("Wichtig: Zuerst Oxymeterdaten importieren!",fontWeight=FontWeight.Bold)
         Small("Die Schlafzeiten bestimmen die Tages- und Nachtmittelwerte des Blutdrucks. Fehlende Zeiten kannst du ergänzen.")
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Btn(if (t == null) "Datei wählen" else "Andere Datei wählen", { done = null; open.launch(arrayOf("*/*")) }, primary = t == null && nights==null, enabled = !busy, icon = Icons.Default.FileOpen); err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            Btn("Datei auswählen",{ open.launch(arrayOf("*/*")) },Modifier.weight(1f),primary=true,enabled=!busy)
+            Btn("Ordner auswählen",{ directory.launch(null) },Modifier.weight(1f),enabled=!busy)
+        }
+        Small("Ordnerimport für WearO2 · CSV-Dateien direkt im Ordner, ohne Unterordner.")
+        report?.let { Small(it) }
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error) }; done?.let { Panel("Fertig") { Text(it); Btn("Zum Tagebuch", { nav.stack.clear(); nav.tab = 1 }) } }
         nights?.let { items ->
             val existing=s.entries.filter { it.type==T.WEAR }.associateBy { it.at }
             val overlaps=items.any { it.at in existing }
+            val selectedNights=if(report==null || overwrite) items else items.filterNot { it.at in existing }
             val known=Sleep.index(s.entries)
             Panel("WearO2 · Vorschau") {
-                items.forEach { item ->
+                if(report!=null) {
+                    val previous=items.count { it.at in existing }
+                    Small("${items.size-previous} neue · $previous vorhandene Nächte")
+                    if(overlaps) Toggle("Vorhandene Nächte überschreiben",overwrite) { if(!busy) overwrite=it }
+                }
+                var expanded by remember(items) { mutableStateOf(false) }
+                if(items.size>5) TextButton({expanded=!expanded}) { Text(if(expanded) "Weniger anzeigen" else "Alle Nächte anzeigen") }
+                (if(expanded) items else items.take(5)).forEach { item ->
                     val old=existing[item.at]
                     val day=item.at.toLocalDate()
                     val (first,last)=bounds.getValue(day)
@@ -183,22 +215,23 @@ fun ImportPage(s: AppState) {
                     else Small("Aufzeichnung zu kurz oder ohne passendes Aufwachdatum. Vorhandene Schlafzeit oder Voreinstellung wird verwendet.")
                     Small(item.at.format(dDate)+" · "+(old?.let { fmt(it.v1 ?: 0.0)+" → " } ?: "")+
                         fmt(result.v1 ?: 0.0)+" gewertet · "+(result.attrs.size-result.v1!!.toInt())+" nicht gewertet")
+                    Oxi.burden(result)?.let { Small("HBₒₓᵢ · "+fmt(it,2)+" %·min/h") }
                 }
-                Small("Filter E · Gespeichert werden Schlafzeit, Aufzeichnungsgrenzen und Messabschnitte mit bis zu 180 s Vorlauf und 60 s Nachlauf.")
+                Small("Gespeichert werden Schlafzeit, Aufzeichnungsgrenzen und Ereignisdetails. Keine vollständigen Messreihen.")
                 fun saveWear() {
                     if(busy) return
                     replaceWear=false; busy=true
                     scope.launch {
                         try {
-                            val count=Store.importWear(items,bounds,overlaps)
+                            val count=Store.importWear(selectedNights,bounds,overlaps && (report==null || overwrite))
                             done="WearO2 · $count Nacht/Nächte gespeichert"
                             nights=null
                         } catch(x:Exception) { err="WearO2-Import fehlgeschlagen: ${x.message}" }
                         finally { busy=false }
                     }
                 }
-                Btn("Ins Tagebuch übernehmen",{ if(overlaps) replaceWear=true else saveWear() },primary=true,enabled=!busy)
-                if(replaceWear) Confirm("Messnacht bereits vorhanden","Wirklich importieren? Vorhandene Nächte werden vollständig überschrieben. Gelöschte Ereignisse aus der Datei werden wiederhergestellt. Manuelle Schlafzeiten und Bewertungen zum gleichen Ereignisbeginn bleiben erhalten.","Überschreiben",{replaceWear=false}) { saveWear() }
+                Btn("Ins Tagebuch übernehmen",{ if(overlaps && (report==null || overwrite)) replaceWear=true else saveWear() },primary=true,enabled=!busy && selectedNights.isNotEmpty())
+                if(replaceWear) Confirm("Messnacht bereits vorhanden","Wirklich importieren? Vorhandene Nächte werden vollständig überschrieben. Gelöschte Ereignisse aus der Datei werden wiederhergestellt. Manuelle Schlafzeiten bleiben erhalten. Frühere Kategorien werden neu bestimmt. Manuelle Ausschlüsse mit gleichem Beginn bleiben erhalten.","Überschreiben",{replaceWear=false}) { saveWear() }
             }
             return@Page
         }

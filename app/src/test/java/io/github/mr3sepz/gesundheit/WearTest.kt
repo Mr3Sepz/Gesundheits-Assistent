@@ -21,7 +21,7 @@ class WearTest {
                 appendLine(base.plusSeconds(i*4L).format(stamp)+","+(if(android) values.split(',').take(3).joinToString(",") else values))
             }
         }
-        return WearO2.read(TableReader.read(csv.toByteArray())).single()
+        return WearO2.legacyScan(TableReader.read(csv.toByteArray())).first.single()
     }
 
     // Künstliches Plateau, 98 % und 60/min im Vorlauf.

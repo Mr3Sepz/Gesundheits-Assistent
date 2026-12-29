@@ -94,7 +94,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
-    val limit=if(track?.eventTimes!=null) 1.0 else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
+    val limit=if(track?.eventTimes!=null) (track.areas.values.maxOrNull() ?: 1.0).coerceAtLeast(.01) else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
     RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints))
     Column(modifier) {
         if(data.any { it.sleep!=null }) SleepLegend()
@@ -182,7 +182,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                         s.points.filter { it.first.sec() in x0..x1 }.forEach { (at,value) ->
                             val x=px(at); val y=py(value)
                             if(value==0.0) drawCircle(s.color,3.dp.toPx(),Offset(x,y-2))
-                            else drawLine(s.color,Offset(x,py(0.0)),Offset(x,y),2.dp.toPx())
+                            else drawLine(s.color,Offset(x,py(0.0)),Offset(x,y),if(unit=="%·min") 5.dp.toPx() else 2.dp.toPx())
                         }
                         return@forEach
                     }
@@ -216,13 +216,14 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
             val trackLabel=when {
                 track.sleep!=null -> "Schlafdauer (h)"
                 track.alcohol -> "Alkohol (g/Tag)"
+                track.burden -> if(individual) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
                 individual -> "O₂-Einzelereignisse"
                 track.wear -> "O₂-Ereignisse/Nacht"
                 else -> "Tagesdosis laut Plan · ${track.name} (${track.unit})"
             }
             Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=green,style=MaterialTheme.typography.titleSmall)
             if(track.sleep!=null) SleepLegend()
-            selectedEvent?.let { Small("O₂-Ereignis · "+it.format(eventStamp)) }
+            selectedEvent?.let { Small("O₂-Ereignis · "+it.format(eventStamp)+(track.areas[it]?.let { z -> " · "+fmt(z,2)+" %·min" } ?: "")) }
             selectedDay?.let { d ->
                 val dose = if(track.sleep!=null) track.sleep[d]?.let { fmt(it.v1!!,2)+" h · "+Sleep.detail(it) } ?: "Keine Schlafzeit" else track.values[d]?.let { PlanView.number(it)+" "+track.unit } ?: if(track.alcohol) "–" else if(track.wear) "Keine Messnacht" else "Keine Planangabe"
                 val sample = pick?.second
@@ -279,7 +280,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                     if(individual) {
                         track.eventTimes.orEmpty().filter { it.sec() in x0..x1 }.forEach { at ->
                             val px=x(at.sec())
-                            drawLine(green,Offset(px,y(0.0)),Offset(px,y(1.0)),2.dp.toPx())
+                            drawLine(green,Offset(px,y(0.0)),Offset(px,y(track.areas[at] ?: 1.0)),if(track.burden) 5.dp.toPx() else 2.dp.toPx())
                         }
                         track.values.filterValues { it==0.0 }.keys.forEach { day ->
                             val px=x(day.atStartOfDay().sec())
@@ -292,7 +293,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             val top=y(e.v1!!)
                             if(b>=left && a<=left+w) drawRect(sleepColor(e.source),Offset(a,top),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-top).coerceAtLeast(0f)))
                         }
-                    } else if(track.wear) {
+                    } else if(track.wear && !track.burden) {
                         var prev: Pair<LocalDate,Double>?=null
                         track.values.toSortedMap().forEach { (day,value) ->
                             val px=x(day.atStartOfDay().sec())
@@ -310,7 +311,7 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                             day=day.plusDays(1)
                             if (value==null) { connected=false; continue }
                             val b=x(track.start(day).sec())
-                            if(track.alcohol) {
+                            if(track.alcohol || track.burden) {
                                 if(value==0.0) drawLine(green,Offset(a,y(0.0)-1),Offset(b,y(0.0)-1),2.dp.toPx())
                                 else drawRect(green.copy(alpha=.78f),Offset(a,y(value)),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-y(value)).coerceAtLeast(0f)))
                             } else {
@@ -319,13 +320,14 @@ fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolea
                                 connected=true
                             }
                         }
-                        if(!track.alcohol) drawPath(path,green,style=Stroke(2.dp.toPx()))
+                        if(!track.alcohol && !track.burden) drawPath(path,green,style=Stroke(2.dp.toPx()))
                     }
                 }
             }
             Small(when {
                 track.sleep!=null -> "Balken nach Aufwachdatum · Lücke = keine Angabe"
                 track.alcohol -> "12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei"
+                track.burden -> if(individual) "Balken = Fläche eines O₂-Abfalls" else "Flächensumme je Schlafstunde"
                 individual -> "Markierung = Ereignisbeginn · Punkt bei 0 = Messnacht ohne Ereignis"
                 track.wear -> "0 = gemessen ohne passendes Ereignis · Lücke = keine Messnacht"
                 else -> "0 = Pause laut Plan · Lücke = keine eindeutige Angabe"

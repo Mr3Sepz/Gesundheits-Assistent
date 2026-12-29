@@ -11,7 +11,7 @@ object Exporter {
 
     fun attrText(e: Entry): String {
         if(e.type==T.WEAR) {
-            if(e.attrs.values.any { !WearO2.modern(it) } || e.source!="WearO2 E1") return "Frühere Filterregel"
+            if(e.attrs.values.any { !WearO2.modern(it) } || e.source!=Oxi.SOURCE) return "Frühere Filterregel"
             return e.attrs.values.groupingBy { WearO2.grade(it) }.eachCount().entries.joinToString(" · ") { "${it.key.label} ${it.value}" }
         }
         if(e.type==T.SLEEP) return Sleep.detail(e)

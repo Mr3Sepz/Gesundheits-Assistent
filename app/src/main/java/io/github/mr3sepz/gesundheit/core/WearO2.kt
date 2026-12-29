@@ -17,7 +17,7 @@ object WearO2 {
     private val appleStamp=DateTimeFormatterBuilder().parseCaseInsensitive()
         .appendPattern("HH:mm:ss MMM d uuuu").toFormatter(Locale.ENGLISH).withResolverStyle(ResolverStyle.STRICT)
     private val display=DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss")
-    private data class Sample(val time:LocalDateTime,val o:Int?,val pulse:Int?,val motion:Int?,val oxygenAlarm:Int?,val pulseAlarm:Int?)
+    internal data class Sample(val time:LocalDateTime,val o:Int?,val pulse:Int?,val motion:Int?,val oxygenAlarm:Int?,val pulseAlarm:Int?)
     private fun night(time:LocalDateTime)=time.plusHours(12).toLocalDate()
     fun matches(t:Table)=t.headers.map { it.trim() }.let { it==appleHeader || it==androidHeader }
 
@@ -41,7 +41,83 @@ object WearO2 {
         val remaining=e.attrs-key
         return counted(e,remaining)
     }
-    fun scan(t:Table):Pair<List<Entry>,Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>> {
+    // Keep compact integer records per day; expand just one night at a time.
+    class Batch {
+        private val chunks=sortedMapOf<LocalDate,MutableList<IntArray>>()
+        val conflicts=mutableListOf<String>()
+        var duplicates=0
+        private val seen=mutableSetOf<String>()
+        fun add(t:Table) {
+            require(matches(t)) { "Keine WearO2-Datei" }
+            var prev:LocalDateTime?=null
+            val rows=t.rows.mapIndexed { i,row ->
+                val x=parse(row,i+t.firstLine,t.headers.size==6)
+                require(prev==null || x.time>prev!!) { "Zeitangaben nicht aufsteigend" }
+                prev=x.time
+                x
+            }
+            require(rows.any { it.o!=null }) { "Keine Sauerstoffdaten" }
+            val hash=java.security.MessageDigest.getInstance("SHA-256")
+            val packed=rows.groupBy { night(it.time) }.mapValues { (day,list) ->
+                val data=IntArray(list.size*6)
+                val noon=day.minusDays(1).atTime(12,0)
+                list.forEachIndexed { i,x ->
+                    val j=i*6
+                    data[j]=ChronoUnit.SECONDS.between(noon,x.time).toInt()
+                    data[j+1]=x.o ?: -1
+                    data[j+2]=x.pulse ?: -1
+                    data[j+3]=x.motion ?: -1
+                    data[j+4]=x.oxygenAlarm ?: -1
+                    data[j+5]=x.pulseAlarm ?: -1
+                }
+                hash.update(day.toString().toByteArray())
+                val bytes=java.nio.ByteBuffer.allocate(data.size*4)
+                bytes.asIntBuffer().put(data)
+                hash.update(bytes.array())
+                data
+            }
+            if(!seen.add(java.util.Arrays.toString(hash.digest()))) { duplicates++; return }
+            packed.forEach { (day,data) -> chunks.getOrPut(day) { mutableListOf() }.add(data) }
+        }
+        fun finish():Pair<List<Entry>,Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>> {
+            val bounds=mutableMapOf<LocalDate,Pair<LocalDateTime,LocalDateTime>>()
+            val entries=mutableListOf<Entry>()
+            for((day,blocks) in chunks) {
+                val noon=day.minusDays(1).atTime(12,0)
+                val values=sortedMapOf<Int,IntArray>()
+                var conflict:Int?=null
+                for(data in blocks) for(i in data.indices step 6) {
+                    val v=values.getOrPut(data[i]) { IntArray(5) { -1 } }
+                    for(j in v.indices) {
+                        val x=data[i+j+1]
+                        if(x<0) continue
+                        if(v[j]>=0 && v[j]!=x) conflict=data[i]
+                        v[j]=x
+                    }
+                }
+                blocks.clear()
+                if(conflict!=null) {
+                    conflicts.add("Nacht $day ausgelassen · widersprüchliche Werte am "+noon.plusSeconds(conflict.toLong()).format(display))
+                    continue
+                }
+                val samples=values.map { (sec,v) ->
+                    fun get(j:Int)=v[j].takeIf { it>=0 }
+                    Sample(noon.plusSeconds(sec.toLong()),get(0),get(1),get(2),get(3),get(4))
+                }
+                if(samples.none { (it.o ?: 0)>=40 }) { conflicts.add("$day · keine gültigen Messungen"); continue }
+                bounds[day]=samples.first().time to samples.last().time
+                entries.add(Oxi.night(day,samples))
+            }
+            chunks.clear()
+            return entries to bounds
+        }
+    }
+
+    fun scan(t:Table)=Batch().apply { add(t) }.finish().also {
+        require(it.first.isNotEmpty()) { "Keine gültige WearO2-Messnacht." }
+    }
+
+    internal fun legacyScan(t:Table):Pair<List<Entry>,Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>> {
         val bounds=mutableMapOf<LocalDate,Pair<LocalDateTime,LocalDateTime>>()
         require(matches(t)) { "Unbekannte WearO2-Spalten" }
         val hasReminders=t.headers.map { it.trim() }==appleHeader
@@ -74,10 +150,10 @@ object WearO2 {
     }
 
     enum class Grade(val label:String) {
-        HIGH("Besonders auffällig"), NORMAL("Auffällig"), OUT("Nicht gewertet"), OLD("Frühere Filterregel")
+        HIGH("Mit Pulsbeteiligung"), NORMAL("Ohne Pulsbeteiligung"), OUT("Nicht gewertet"), UNKNOWN("Puls nicht beurteilbar"), OLD("Frühere Filterregel")
     }
     enum class Filter(val label:String) {
-        COUNTED("Alle gewerteten"), HIGH("Besonders auffällig"), NORMAL("Auffällig"), OUT("Nicht gewertet"), ALL("Alle einschließlich nicht gewerteter");
+        COUNTED("Alle gewerteten"), HIGH("Mit Pulsbeteiligung"), NORMAL("Ohne Pulsbeteiligung"), OUT("Nicht gewertet"), ALL("Alle einschließlich nicht gewerteter");
         fun accepts(g:Grade)=when(this) {
             COUNTED -> g!=Grade.OUT
             ALL -> true
@@ -117,10 +193,10 @@ object WearO2 {
     // E1: Kategorie, manuelle Wahl, Beginn/Ende im Ausschnitt, Erholung, Alarmspalten.
     // Die zweite Zeile enthält nur Messpaare des Ausschnitts, danach folgt der Anzeigetext.
     private data class Clip(val data:List<Sample>,val start:Int,val end:Int,val complete:Boolean,val alarms:Boolean)
-    fun modern(value:String)=value.startsWith("E1|")
+    fun modern(value:String)=value.startsWith("E1|") || value.startsWith("F2|")
     fun grade(value:String):Grade=if(!modern(value)) Grade.OLD else Grade.valueOf(value.substringAfter('|').substringBefore('|'))
     fun manual(value:String):Grade?=if(!modern(value)) null else value.substringBefore('\n').split('|')[2].takeIf { it!="" }?.let { Grade.valueOf(it) }
-    fun detail(value:String)=if(modern(value)) value.substringAfter('\n').substringAfter('\n') else value
+    fun detail(value:String)=if(value.startsWith("F2|")) value.substringAfter('\n').trimStart() else if(modern(value)) value.substringAfter('\n').substringAfter('\n') else value
 
     private fun unpack(key:String,value:String):Clip {
         val h=value.substringBefore('\n').split('|')
@@ -189,6 +265,9 @@ object WearO2 {
     private fun counted(e:Entry,attrs:Map<String,String>)=e.copy(attrs=attrs,v1=attrs.values.count { grade(it)!=Grade.OUT }.toDouble())
 
     fun reassess(e:Entry,sleep:Entry,key:String?=null,choice:Grade?=null):Entry {
+        if(e.source==Oxi.SOURCE) return counted(e.copy(v2=sleep.v1),e.attrs.mapValues { (k,v) ->
+            Oxi.rate(k,v,sleep,if(k==key) choice else manual(v))
+        })
         if(e.attrs.values.none(::modern)) return e
         return counted(e,e.attrs.mapValues { (k,v) ->
             if(!modern(v)) v else evaluate(unpack(k,v),sleep,if(k==key) choice else manual(v))
@@ -196,6 +275,11 @@ object WearO2 {
     }
 
     fun prepare(e:Entry,sleep:Entry,prior:Entry?):Entry {
+        if(e.source==Oxi.SOURCE) return counted(e.copy(v2=sleep.v1),e.attrs.mapValues { (k,v) ->
+            val old=prior?.attrs?.get(k)
+            val chosen=old?.let(::manual)?.takeIf { old.startsWith("F2|") || it==Grade.OUT }
+            Oxi.rate(k,v,sleep,chosen)
+        })
         val updated=reassess(e,sleep)
         return counted(updated,updated.attrs.mapValues { (k,v) ->
             val choice=prior?.attrs?.get(k)?.let(::manual)
@@ -205,6 +289,7 @@ object WearO2 {
 
     fun select(e:Entry,filter:Filter):Entry {
         if(e.type!=T.WEAR || filter==Filter.ALL) return e
+        if(e.source!=Oxi.SOURCE && filter in listOf(Filter.HIGH,Filter.NORMAL) && e.source!="WearO2 E1") return e.copy(v1=0.0,attrs=emptyMap())
         val kept=e.attrs.filterValues { filter.accepts(grade(it)) }
         if(filter==Filter.COUNTED) return e.copy(attrs=kept)
         return e.copy(attrs=kept,v1=kept.size.toDouble())
@@ -222,7 +307,7 @@ object WearO2 {
                 if(prior!=null && detail(value).contains("O₂-Alarm laut CSV · Nicht verfügbar") &&
                     detail(prior).substringBefore("\nO₂-Alarm laut CSV")==detail(value).substringBefore("\nO₂-Alarm laut CSV")) prior else value
             }
-            val result=counted(old.copy(source=item.source),merged)
+            val result=counted(old.copy(source=item.source,v2=item.v2),merged)
             result.takeIf { it!=old }
         }
     }

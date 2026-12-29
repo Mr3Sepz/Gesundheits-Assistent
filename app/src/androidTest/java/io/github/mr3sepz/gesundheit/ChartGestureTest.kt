@@ -185,7 +185,7 @@ class ChartGestureTest {
                 WearChart(listOf(night),Color.Blue,true,track)
             }
         } }
-        rule.onNodeWithText("Alarmnahe O₂-Einzelereignisse").assertExists()
+        rule.onNodeWithText("O₂-Einzelereignisse").assertExists()
         rule.onNodeWithContentDescription("Diagramm.",substring=true).assertExists()
         rule.onNodeWithContentDescription("Alkohol (g/Tag)",substring=true).performScrollTo().assertIsDisplayed()
     }
@@ -224,6 +224,6 @@ class ChartGestureTest {
         rule.onNodeWithContentDescription("Ereignis löschen · $key").performScrollTo().performClick()
         rule.onNodeWithText("03:01:02",substring=true).assertExists()
         rule.onNodeWithText("Abbrechen").performClick()
-        rule.onNodeWithText("Alarmnahe O₂-Ereignisse · 1").assertExists()
+        rule.onNodeWithText("O₂-Ereignisse · 1").assertExists()
     }
 }

@@ -141,7 +141,8 @@ internal object OxygenPdf {
         require(rows.isNotEmpty())
         val links=mutableListOf<PdfLink>()
         val bytes=ByteArrayOutputStream()
-        PdfDocument().use { doc ->
+        val doc=PdfDocument()
+        try {
             for(i in 1..2) {
                 val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,i).create())
                 try {
@@ -157,7 +158,7 @@ internal object OxygenPdf {
                 } finally { doc.finishPage(page) }
             }
             doc.writeTo(bytes)
-        }
+        } finally { doc.close() }
         return PdfLink.annotate(bytes.toByteArray(),links)
     }
 }

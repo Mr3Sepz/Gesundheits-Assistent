@@ -20,10 +20,11 @@ class AnalysisTest {
             val rows=List(n) { NightResult(d.plusDays(it.toLong()),it.toDouble(),Oxygen(3600,12,89,5)) }
             val bytes=OxygenPdf.render(rows,d,rows.last().day,n==30)
             val file=File(ctx.cacheDir,"test-oxygen.pdf").apply { writeBytes(bytes) }
-            PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY)).use { doc ->
+            val doc=PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY))
+            try {
                 assertEquals(2,doc.pageCount)
-                repeat(2) { i -> doc.openPage(i).use { it.render(Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888),null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } }
-            }
+                repeat(2) { i -> val page=doc.openPage(i); try { page.render(Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888),null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } finally { page.close() } }
+            } finally { doc.close() }
             assertTrue(bytes.toString(Charsets.ISO_8859_1).contains("/Annots"))
             file.delete()
         }

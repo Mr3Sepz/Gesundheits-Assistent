@@ -142,6 +142,8 @@ internal object AnalysisPdf {
                         wrap(text,paint).forEach { add(Row(it,paint)) }
                         add(Row("",pen(4f)))
                     }
+                    OxygenInfo.method.drop(2).forEach { paragraph(it,10f) }
+                    paragraph("ODI3 und T90 · Onuki et al. (2023), Nakano (2007), Wang et al. (2022). Studienbeispiele und Links im O₂-Nachtbericht.",9f)
                     OxiReference.paragraphs.forEach { paragraph(it) }
                     paragraph("Quellen",12f,true)
                     OxiReference.sources.forEach { paragraph(it,10f) }

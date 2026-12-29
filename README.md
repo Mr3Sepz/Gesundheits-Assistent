@@ -90,16 +90,28 @@ Für aktuelle Auswertungen bis heute erweitert die App je Quelle das Zeitfenster
 
 Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben getrennt. Automatisch abgeleitete Mittel und einzelne Nachtmessungen zählen nicht erneut. Die Fenster und die Zehn-Tage-Regel sind Auswahlhilfen der App. Die Verwendung von Heimmessungen ist keine validierte Umrechnung in Praxiswerte.
 
+## Auswertung ab 1.12.0
+
+**Tage ohne Messwerte ausblenden** ist im Diagramm standardmäßig aus. Je Diagrammpaar bestimmen die tatsächlich belegten Tage der oberen Achse die gemeinsame Zeitachse. Der Schalter verkürzt Lücken, erhält Nullwerte und verändert keine gespeicherten Zeitpunkte. Bei Schlafdauer und Alkoholkonsum erfolgt die Zuordnung zum Endtag des 12–12-Uhr-Fensters.
+
+**WearO2 → PDF** bietet einen zweiseitigen Nachtbericht für den gewählten Zeitraum, unabhängig von Zoom, zweiter Achse und Pulsfilter. Bis 30 dargestellte Tage stehen die Diagramme nebeneinander, danach untereinander. Die Statistik berücksichtigt je Kennzahl alle verfügbaren Nächte gleich gewichtet. Für Diagramme mit Zoom oder Notizen den Nachtbericht ausschalten.
+
+- **ODI3** zählt Abfälle um mindestens drei Prozentpunkte vom lokalen Hoch bis zum ersten Tief in 8–120 s mit Erholung um mindestens drei Punkte binnen 20 s, geteilt durch gültige Messstunden im Schlafzeitraum. Angelehnt an [Onuki et al. (2023), Tabelle 2, Modell 3](https://pmc.ncbi.nlm.nih.gov/articles/PMC10499452/) mit der Erholung nach [Nakano (2007), Abb. 6](https://www.jstage.jst.go.jp/article/ikakikaigaku/77/2/77_KJ00004534175/_pdf#page=4), ohne zusätzliches Mindestgefälle. Die [Häufigkeitsgruppen](https://www.mdpi.com/2077-0383/12/3/858) sind keine individuellen Risikostufen. CIRCS verglich ≥5 mit <5.
+- **T90** bezeichnet den Anteil gültiger Messzeit mit SpO₂ unter 90 %. Die [Vergleichsgruppen von Wang et al. (2022)](https://pubmed.ncbi.nlm.nih.gov/36474481/) stammen aus der Forschung zu Schlafapnoe.
+- Der eigene Sprungfilter bleibt wirksam. Für ODI3 und T90 zählen alle gültigen Abschnitte unabhängig von Puls und manueller Einstufung der HB-Ereignisse. Gültige Sekunden, Sekunden unter 90 %, Minimum, Anzahl der ODI3-Abfälle und zugehöriges Zeitfenster werden als Attribute des Schlafzeit-Eintrags gespeichert. Keine dauerhafte Speicherung der Messreihe. Für fehlende Werte nach älterem Import oder geänderten Schlafzeiten vollständige CSV erneut importieren.
+- Die HBₒₓᵢ-Studie nennt eine um 15 % höhere kardiovaskuläre Sterberate je Standardabweichung des logarithmierten Wertes. Die App erläutert dies als Näherung. Unter Annahme annähernd normalverteilter Logarithmen ergibt die Schätzung aus den Quartilen exp(ln(53,8/21,7)/1,349) ≈ 1,96. Die Verdopplung ist eine eigene Schätzung. Die Beobachtungsstudien belegen keine Kausalität.
+- Literaturangaben sind offline lesbar. Ein bewusst angetippter Link wird an einen externen Browser übergeben.
+
 ## WearO2 · Studienvergleich ab 1.11.1
 
-Bei „Alle gewerteten“ zeigt die gesamte HBₒₓᵢ je Nacht auf beiden Achsen die Quartile aus Tabelle 1 (Esmaeili et al., PMID 37531573). Grenzwerte der Farbstufen sind 21,7, 34,5 und 53,8 %·min/h. Die gestrichelte Linie markiert den Median. Die Farben dienen der statistischen Orientierung. Für Teilgruppen und Einzelabfälle entfällt der Vergleich. Auswertungs-PDFs mit WearO2 enthalten eine gemeinsame Methodenseite mit Quellen, unabhängig vom geöffneten Infofeld.
+Bei „Alle gewerteten“ zeigt die gesamte HBₒₓᵢ je Nacht auf beiden Achsen die Quartile aus Tabelle 1 (Esmaeili et al., PMID 37531573). Grenzwerte der Farbstufen sind 21,7, 34,5 und 53,8 %·min/h. Ab 1.12.0 markieren gestrichelte Linien alle drei Quartilsgrenzen. Die Farben dienen der statistischen Orientierung. Für Teilgruppen und Einzelabfälle entfällt der Vergleich. Auswertungs-PDFs mit WearO2 enthalten eine gemeinsame Methodenseite mit Quellen, unabhängig vom geöffneten Infofeld.
 
 ## WearO2 · Ordnerimport und HBₒₓᵢ
 
 - Unter **Daten → Tabelle importieren → Ordner auswählen** alle WearO2-CSV-Dateien direkt im Ordner prüfen. Unterordner werden ausgelassen. Android- und iOS-Exporte dürfen gemischt sein.
 - Die Vorschau zeigt Duplikate, Fehler und Konflikte. Zeitlich getrennte Teile einer Messnacht werden gemeinsam ausgewertet. Messlücken werden nicht interpoliert. Widersprüche am gleichen Zeitstempel sperren nur die betreffende Nacht.
 - Vorhandene Nächte bleiben beim Ordnerimport zunächst erhalten. Für HBₒₓᵢ bei früheren Nächten vollständige Originaldateien auswählen und Überschreiben bestätigen. Das ersetzt die gesamte betroffene Nacht. Zuvor gelöschte Ereignisse können wieder erscheinen. Manuelle Schlafzeiten bleiben bestehen.
-- **Auswertung → WearO2** bietet Anzahl oder HBₒₓᵢ je Nacht sowie Einzelereignisse im Zeitstrahl. Filter für O₂-Abfälle mit oder ohne Pulsbeteiligung. Einzelbalken zeigen die Fläche in %·min, Nachtbalken die Summe je Schlafstunde in %·min/h.
+- **Auswertung → WearO2** bietet Anzahl, HBₒₓᵢ, ODI3 oder T90 je Nacht sowie Einzelereignisse im Zeitstrahl. Filter für O₂-Abfälle mit oder ohne Pulsbeteiligung. Einzelbalken zeigen die Fläche in %·min, Nachtbalken die Summe je Schlafstunde in %·min/h.
 - Für neue Importe gilt eine andere, experimentelle Erkennung. Die Ereigniszahlen sind mit älteren Importen nicht direkt vergleichbar. Erläuterungen und Quellen unter ⓘ. Keine Schlafapnoe-Diagnostik.
 - Unverändertes ZIP-Format und bestehender Entwicklungsschlüssel. Vor der Neuberechnung empfiehlt sich eine ZIP-Sicherung.
 

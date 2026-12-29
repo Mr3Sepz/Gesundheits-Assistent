@@ -90,17 +90,22 @@ Für aktuelle Auswertungen bis heute erweitert die App je Quelle das Zeitfenster
 
 Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben getrennt. Automatisch abgeleitete Mittel und einzelne Nachtmessungen zählen nicht erneut. Die Fenster und die Zehn-Tage-Regel sind Auswahlhilfen der App. Die Verwendung von Heimmessungen ist keine validierte Umrechnung in Praxiswerte.
 
-## WearO2 · Filter E
+## WearO2 · Ordnerimport und HBₒₓᵢ
 
-- Die neue Auswertung prüft Sauerstoffabfall, Dauer, zeitversetzte Pulsreaktion und Schlafzeit. Die Info-Taste erklärt die experimentelle Regel und ihre Grenzen.
-- Im Tagebuch stehen besonders auffällige, auffällige und nicht gewertete Ereignisse mit Begründung. Manuelle Bewertung und Löschen sind möglich. Beide Diagrammachsen unterstützen die Auswahl der Gruppe.
-- Die App speichert die Messabschnitte mit maximal drei Minuten Vorlauf und einer Minute Nachlauf lokal in der bestehenden Datenbank und in der ZIP-Sicherung. Eine geänderte Schlafzeit aktualisiert die Wertung. Unter Einstellungen → Oxymeter können gespeicherte Abschnitte erneut bewertet werden.
-- Frühere Nächte bleiben lesbar. Für Filter E die ursprüngliche CSV erneut importieren und das Überschreiben bestätigen. Gelöschte Ereignisse können dabei wieder erscheinen. Manuelle Schlafzeiten und manuelle Bewertungen mit gleichem Ereignisbeginn bleiben erhalten.
-- Persönliche Verlaufsbeobachtung. Die Ergebnisse können eine Schlafapnoe weder diagnostizieren noch ausschließen.
+- Unter **Daten → Tabelle importieren → Ordner auswählen** alle WearO2-CSV-Dateien direkt im Ordner prüfen. Unterordner werden ausgelassen. Android- und iOS-Exporte dürfen gemischt sein.
+- Die Vorschau zeigt Duplikate, Fehler und Konflikte. Zeitlich getrennte Teile einer Messnacht werden gemeinsam ausgewertet. Messlücken werden nicht interpoliert. Widersprüche am gleichen Zeitstempel sperren nur die betreffende Nacht.
+- Vorhandene Nächte bleiben beim Ordnerimport zunächst erhalten. Für HBₒₓᵢ bei früheren Nächten vollständige Originaldateien auswählen und Überschreiben bestätigen. Das ersetzt die gesamte betroffene Nacht. Zuvor gelöschte Ereignisse können wieder erscheinen. Manuelle Schlafzeiten bleiben bestehen.
+- **Auswertung → WearO2** bietet Anzahl oder HBₒₓᵢ je Nacht sowie Einzelereignisse im Zeitstrahl. Filter für O₂-Abfälle mit oder ohne Pulsbeteiligung. Einzelbalken zeigen die Fläche in %·min, Nachtbalken die Summe je Schlafstunde in %·min/h.
+- Für neue Importe gilt eine andere, experimentelle Erkennung. Die Ereigniszahlen sind mit älteren Importen nicht direkt vergleichbar. Erläuterungen und Quellen unter ⓘ. Keine Schlafapnoe-Diagnostik.
+- Unverändertes ZIP-Format und bestehender Entwicklungsschlüssel. Vor der Neuberechnung empfiehlt sich eine ZIP-Sicherung.
 
-Eine Messnacht reicht lokal von Mittag bis Mittag und zählt zum Aufwachdatum. Filter E vergleicht mit dem Median der vorigen 30 Messpaare (120 s). Ein Abfall ab 2 Prozentpunkten startet den Abschnitt, die Rückkehr bis auf einen Punkt unter die Referenz beendet ihn. Für eine Wertung sind mindestens 4 Punkte Abfall, 24 s Dauer und ein Pulsanstieg von mindestens 15 % erforderlich. Pulsreferenz ist der Median der 15 Messungen von 90 bis 30 s vor Beginn. Das Pulsmaximum wird von 20 s vor bis 8 s nach dem ersten Minimum gesucht. Der vollständige Abschnitt muss in der Schlafzeit liegen. Messlücken trennen Abschnitte.
+### Methode ab Version 1.11.0
 
-Mindestens zwei von drei Merkmalen bedeuten „Besonders auffällig“ (Minimum ≤ 91 %, Dauer ≥ 40 s, Pulsanstieg ≥ 25 %). Abfälle unter 93 % bleiben auch bei fehlender Qualifikation zur Kontrolle erhalten. Eine manuelle Entscheidung bleibt bei Neubewertung bestehen, außerhalb der Schlafzeit ruht die Wertung. Neue Ereignisse außerhalb gespeicherter Ausschnitte erfordern einen Neuimport. Für beide Betriebssysteme wird dieselbe Regel verwendet.
+Eine Nacht wird dem Aufwachdatum zugeordnet (Mittag bis Mittag). Die App erkennt in zusammenhängenden 4-s-Abschnitten einen Abfall und eine Erholung um jeweils mindestens zwei Prozentpunkte. Es gibt keine feste Mindestdauer. Fehlende SpO₂-Werte und Werte unter 40 % trennen Abschnitte. Wenn die Sättigung innerhalb von 4 s um mindestens sechs Punkte abfällt, wird der zweite Wert verworfen und die Reihe getrennt. Dies ist ein eigener, nicht validierter Filter in Anlehnung an [Andrés-Blanco et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC5703515/), die Änderungen ab vier Punkten pro Sekunde untersuchten.
+
+Die Berechnung orientiert sich an [HBₒₓᵢ (2023)](https://pubmed.ncbi.nlm.nih.gov/37531573/). Eigene Umsetzung für WearO2: Alle erkannten Kurven einer Aufzeichnung werden am ersten Tiefpunkt ausgerichtet. In der mittleren Kurve wird pro Seite bis 60 s das erste lokale Maximum gesucht, ersatzweise der höchste verfügbare Wert. Integration der positiven Differenz zum Ausgangswert per Trapezregel, begrenzt auf Suchfenster und Ereignis. Schlafzeit und manuelle Ausschlüsse bestimmen, welche Flächen in die Summe eingehen. Bei Änderungen wird das Suchfenster beibehalten. Die geschätzte oder manuelle Schlafdauer enthält auch Messpausen. Deshalb können Lücken die Belastung unterschätzen. Die App speichert Ereigniszusammenfassungen statt der vollständigen Nacht.
+
+Die absolute Pulsänderung wird separat ausgewiesen. Ab +6/min in Anlehnung an [Ayappa et al.](https://pubmed.ncbi.nlm.nih.gov/15716216/) gilt ein Abfall als mit Pulsbeteiligung. Der Median der letzten fünf Pulswerte vor dem Abfall und die Spitze ab Abfall innerhalb −20 bis +8 Sekunden um das erste Minimum sind App-spezifische Näherungen. Fehlt die Pulsreferenz, zählt der Abfall ohne Untergruppenzuordnung. Bei einem Neuimport bleiben manuelle F2-Bewertungen bei gleichem Beginn erhalten, bei älteren Kategorien nur manuelle Ausschlüsse mit gleichem Beginn.
 
 ### WearO2, Blutdruckimport und Alkohol ab Version 1.8
 

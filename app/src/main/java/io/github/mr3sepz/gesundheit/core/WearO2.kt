@@ -96,8 +96,9 @@ object WearO2 {
                     }
                 }
                 blocks.clear()
+                values.keys.zipWithNext().firstOrNull { (a,b) -> b-a<4 }?.let { conflict=it.second }
                 if(conflict!=null) {
-                    conflicts.add("Nacht $day ausgelassen · widersprüchliche Werte am "+noon.plusSeconds(conflict.toLong()).format(display))
+                    conflicts.add("Nacht $day ausgelassen · widersprüchliche Werte am "+noon.plusSeconds(checkNotNull(conflict).toLong()).format(display))
                     continue
                 }
                 val samples=values.map { (sec,v) ->
@@ -289,7 +290,7 @@ object WearO2 {
 
     fun select(e:Entry,filter:Filter):Entry {
         if(e.type!=T.WEAR || filter==Filter.ALL) return e
-        if(e.source!=Oxi.SOURCE && filter in listOf(Filter.HIGH,Filter.NORMAL) && e.source!="WearO2 E1") return e.copy(v1=0.0,attrs=emptyMap())
+        if(e.source!=Oxi.SOURCE && e.source!="WearO2 E1" && filter in listOf(Filter.HIGH,Filter.NORMAL)) return e.copy(v1=0.0,attrs=emptyMap())
         val kept=e.attrs.filterValues { filter.accepts(grade(it)) }
         if(filter==Filter.COUNTED) return e.copy(attrs=kept)
         return e.copy(attrs=kept,v1=kept.size.toDouble())

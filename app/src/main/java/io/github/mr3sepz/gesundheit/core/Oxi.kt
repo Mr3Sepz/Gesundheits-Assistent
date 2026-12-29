@@ -112,6 +112,6 @@ object Oxi {
         return e.attrs.values.filter { WearO2.grade(it)!=Grade.OUT }.sumOf(::area)/e.v2!!
     }
     fun bars(entries:List<Entry>)=entries.filter { it.source==SOURCE }.flatMap { e ->
-        e.attrs.map { (k,v) -> LocalDateTime.parse(k) to area(v) }
+        e.attrs.filterValues { WearO2.grade(it)!=Grade.OUT }.map { (k,v) -> LocalDateTime.parse(k) to area(v) }
     }.sortedBy { it.first }
 }

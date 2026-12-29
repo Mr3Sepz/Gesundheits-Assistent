@@ -26,6 +26,20 @@ class OxiTest {
         assertTrue(conflict.finish().first.isEmpty())
         assertEquals(1,conflict.conflicts.size)
     }
+    @Test fun mixedExportsAndIndependentNights() {
+        val ios=Table(sample.headers+listOf("O2-Erinnerung","PR-Erinnerung"),sample.rows.map {
+            listOf(it.first().take(8)+" Mar 02 2042")+it.drop(1)+listOf("1","0")
+        })
+        val mixed=WearO2.Batch()
+        mixed.add(ios); mixed.add(sample)
+        assertEquals(WearO2.scan(ios),mixed.finish())
+        val batch=WearO2.Batch()
+        batch.add(sample)
+        batch.add(table(97,97,97,97,97,94,97))
+        batch.add(sample.copy(rows=sample.rows.map { row -> row.map { it.replace("02/03/2042","03/03/2042") } }))
+        assertEquals(day.plusDays(1),batch.finish().first.single().at.toLocalDate())
+        assertEquals(1,batch.conflicts.size)
+    }
     @Test fun areaAndBackup() {
         val e=WearO2.prepare(WearO2.read(sample).single(),sleep,null)
         assertEquals(1.0,e.v1!!,0.0)

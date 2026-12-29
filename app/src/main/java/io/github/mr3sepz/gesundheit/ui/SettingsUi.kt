@@ -39,7 +39,7 @@ fun SettingsPage(s: AppState) {
             val scope=rememberCoroutineScope()
             var status by remember { mutableStateOf("") }
             var busy by remember { mutableStateOf(false) }
-            Small("Nur gespeicherte Messabschnitte werden neu bewertet. Manuelle Bewertungen bleiben erhalten. Für alte Nächte ohne Messabschnitte ist ein erneuter CSV-Import nötig.")
+            Small("Die Neubewertung übernimmt Schlafzeit und manuelle Bewertungen. Für HBₒₓᵢ bei früheren Nächten bitte vollständige CSV-Dateien erneut importieren.")
             Btn("O₂-Ereignisse neu bewerten",{
                 busy=true
                 scope.launch {

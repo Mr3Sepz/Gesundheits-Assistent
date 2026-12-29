@@ -82,6 +82,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 val last=to
                 val nightEnd=if((selection==wearEventKey || selection==hbEventKey) && T.SLEEP !in chosen && T.ALCOHOL !in chosen) to.plusDays(1) else last
                 val hb=selection==hbEventKey || selection==hbNightKey
+                if(hb && wf==WearO2.Filter.OUT) return@let null
                 val nights=s.entries.filter { it.type==T.WEAR && it.at.toLocalDate() in start..nightEnd && (wf==WearO2.Filter.COUNTED || it.source==Oxi.SOURCE) }.map { WearO2.select(it,wf) }
                 val values=nights.mapNotNull { e -> (if(hb) Oxi.burden(e) else e.v1)?.let { e.at.toLocalDate() to it } }.toMap()
                 // Für eine Einzelmessung nach Mittag liegt das Ereignis in der Nacht des folgenden Morgens.
@@ -136,6 +137,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         }
         if((selection==wearEventKey || selection==hbEventKey) || (selection==wearNightKey || selection==hbNightKey)) {
             WearChoice(wf) { Sel.wearFilter=it }
+            if((selection==hbEventKey || selection==hbNightKey) && wf==WearO2.Filter.OUT) Small("Nicht gewertete Ereignisse tragen nicht zur Belastung bei.")
             var info by remember { mutableStateOf(false) }
             IconButton({info=!info}) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
             if(info) WearExplanation()

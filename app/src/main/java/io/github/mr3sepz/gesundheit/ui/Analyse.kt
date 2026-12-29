@@ -111,7 +111,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
             if (combinedB12) B12Info()
-            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact)
+            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact,track?.takeIf { it.alcohol }?.values)
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
@@ -235,7 +235,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                             val daily=points.sortedBy { it.first }.associate { it.first.toLocalDate() to it.second }
                             val start=if(from==LocalDate.MIN) daily.keys.min() else from.minusDays(1)
                             val days=generateSequence(start) { if(it<to.minusDays(1)) it.plusDays(1) else null }.toList()
-                            Series(m.short,x.series[i%8],days.map { AlcoholDay.start(it) to (daily[it] ?: 0.0) },
+                            Series(m.short,alcoholTint(MaterialTheme.colorScheme.surface),days.map { AlcoholDay.start(it) to (daily[it] ?: 0.0) },
                                 absent=days.filterNot { it in daily }.toSet(),style=PlotStyle.DAY_BAR)
                         } else Series(m.short,x.series[i%8],points,signed=m.min<0)
                     }

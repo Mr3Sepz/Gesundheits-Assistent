@@ -14,6 +14,48 @@ import java.io.File
 import java.time.*
 
 class AnalysisTest {
+    @Test fun alcoholInBothPdfModes() {
+        val ctx=InstrumentationRegistry.getInstrumentation().targetContext
+        fun firstPage(bytes:ByteArray):Bitmap {
+            val file=File.createTempFile("alcohol-", ".pdf",ctx.cacheDir)
+            try {
+                file.writeBytes(bytes)
+                val pdf=PdfRenderer(ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY))
+                try {
+                    val page=pdf.openPage(0)
+                    val bitmap=Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888)
+                    try { page.render(bitmap,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } finally { page.close() }
+                    return bitmap
+                } finally { pdf.close() }
+            } finally { file.delete() }
+        }
+        val blue=alcoholBlue.toArgb()
+        val rows=listOf(0L,2L,3L).map { NightResult(d.plusDays(it),13.0,Oxygen(3600,8,89,6)) }
+        val amounts=mapOf(d.minusDays(1) to 14.0,d.plusDays(1) to 0.0)
+        fun report(compact:Boolean,values:Map<LocalDate,Double>?)=
+            firstPage(OxygenPdf.render(rows,d,d.plusDays(3),compact,values))
+        report(false,amounts).apply {
+            for(x in listOf(76,254,432)) {
+                assertEquals(blue,getPixel(x,314))
+                assertNotEquals(blue,getPixel(x+35,341))
+                assertEquals(blue,getPixel(x+70,341))
+            }
+            recycle()
+        }
+        report(true,amounts).apply { assertEquals(blue,getPixel(123,341)); recycle() }
+        report(false,null).apply { assertNotEquals(blue,getPixel(76,314)); recycle() }
+        val long=List(31) { NightResult(d.plusDays(it.toLong()),4.0,null) }
+        firstPage(OxygenPdf.render(long,d,d.plusDays(30),false,amounts)).apply {
+            assertEquals(blue,getPixel(68,406)); recycle()
+        }
+        val track=DoseTrack("Alkohol","g",d,d.plusDays(1),mapOf(d to 14.0),alcohol=true)
+        val chart=PrintChart("Test",listOf(s),"mmHg",emptyList(),emptyList(),track,
+            Viewport(a.sec(),a.plusDays(2).sec()),Viewport(90.0,140.0),Viewport(0.0,20.0),false,false)
+        firstPage(AnalysisPdf.render(listOf(chart),d,d.plusDays(2),false,emptyList())).apply {
+            assertTrue((500..765).any { getPixel(319,it)==blue }); recycle()
+        }
+    }
+
     @Test fun nightReports() {
         val ctx=InstrumentationRegistry.getInstrumentation().targetContext
         for(n in listOf(1,30,31,365)) {

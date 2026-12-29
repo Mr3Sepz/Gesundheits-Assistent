@@ -21,6 +21,9 @@ import kotlin.math.*
 
 enum class PlotStyle { LINE, DAY_BAR, EVENT, POINTS }
 
+internal val alcoholBlue=Color(0xFF1565C0)
+internal fun alcoholTint(surface:Color)=if(surface.luminance()<.5f) Color(0xFF72B7FF) else alcoholBlue
+
 data class Series(val name: String, val color: Color, val points: List<Pair<LocalDateTime, Double>>, val hollow: Boolean = false, val signed:Boolean=false, val absent:Set<LocalDate> = emptySet(), val style:PlotStyle=PlotStyle.LINE, val sleep:Map<LocalDate,Entry>?=null, val pressure:String?=null, val wear:Boolean=false, val quartiles:Boolean=false)
 internal val Series.average get() = pressure!=null && pressure!=T.PRESS
 
@@ -230,7 +233,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
         }
         if(quartiles) OxiLegend(scaleType)
         if (track!=null) {
-            val green = if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
+            val trackColor = if(track.alcohol) alcoholTint(c.surface) else if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
             val individual=track.eventTimes!=null
             val base = Viewport(0.0,limit*1.12)
             val scale = lower ?: base
@@ -243,7 +246,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                 track.wear -> "O₂-Ereignisse/Nacht"
                 else -> "Tagesdosis laut Plan · ${track.name} (${track.unit})"
             }
-            Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=green,style=MaterialTheme.typography.titleSmall)
+            Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=trackColor,style=MaterialTheme.typography.titleSmall)
             if(track.sleep!=null) SleepLegend()
             selectedEvent?.let { Small("O₂-Ereignis · "+actual(it).format(eventStamp)+(track.areas[it]?.let { z -> " · "+fmt(z,2)+" %·min" } ?: "")) }
             selectedDay?.let { d ->
@@ -302,11 +305,11 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                     if(individual) {
                         track.eventTimes.orEmpty().filter { it.sec() in x0..x1 }.forEach { at ->
                             val px=x(at.sec())
-                            drawLine(green,Offset(px,y(0.0)),Offset(px,y(track.areas[at] ?: 1.0)),if(track.burden) 5.dp.toPx() else 2.dp.toPx())
+                            drawLine(trackColor,Offset(px,y(0.0)),Offset(px,y(track.areas[at] ?: 1.0)),if(track.burden) 5.dp.toPx() else 2.dp.toPx())
                         }
                         track.values.filterValues { it==0.0 }.keys.forEach { day ->
                             val px=x(day.atStartOfDay().sec())
-                            if(px in left..left+w) drawCircle(green,3.dp.toPx(),Offset(px,y(0.0)-2))
+                            if(px in left..left+w) drawCircle(trackColor,3.dp.toPx(),Offset(px,y(0.0)-2))
                         }
                     } else if(track.sleep!=null) {
                         track.sleep.forEach { (day,e) ->
@@ -320,8 +323,8 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                         track.values.toSortedMap().forEach { (day,value) ->
                             val px=x(day.atStartOfDay().sec())
                             val py=y(value)
-                            prev?.let { (d,v) -> if(d.plusDays(1)==day) drawLine(green,Offset(x(d.atStartOfDay().sec()),y(v)),Offset(px,py),2.dp.toPx()) }
-                            if(px in left..left+w) drawCircle(green,3.dp.toPx(),Offset(px,if(value==0.0) py-2 else py))
+                            prev?.let { (d,v) -> if(d.plusDays(1)==day) drawLine(trackColor,Offset(x(d.atStartOfDay().sec()),y(v)),Offset(px,py),2.dp.toPx()) }
+                            if(px in left..left+w) drawCircle(trackColor,3.dp.toPx(),Offset(px,if(value==0.0) py-2 else py))
                             prev=day to value
                         }
                     } else {
@@ -334,7 +337,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                             if (value==null) { connected=false; continue }
                             val b=x(track.start(day).sec())
                             if(track.alcohol || track.burden) {
-                                val tint=if(track.quartiles) oxiColor(value) else green.copy(alpha=.78f)
+                                val tint=if(track.quartiles) oxiColor(value) else trackColor.copy(alpha=.78f)
                                 if(value==0.0) drawLine(tint,Offset(a,y(0.0)-1),Offset(b,y(0.0)-1),2.dp.toPx())
                                 else drawRect(tint,Offset(a,y(value)),Size((b-a-1).coerceAtLeast(1f),(y(0.0)-y(value)).coerceAtLeast(0f)))
                             } else {
@@ -343,7 +346,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                                 connected=true
                             }
                         }
-                        if(!track.alcohol && !track.burden) drawPath(path,green,style=Stroke(2.dp.toPx()))
+                        if(!track.alcohol && !track.burden) drawPath(path,trackColor,style=Stroke(2.dp.toPx()))
                     }
                     if(track.quartiles) OxygenScale.HB.cuts.forEachIndexed { index,cut ->
                         val middle=y(cut)

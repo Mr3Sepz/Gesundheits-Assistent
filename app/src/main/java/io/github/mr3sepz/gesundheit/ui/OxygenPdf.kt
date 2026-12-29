@@ -71,19 +71,60 @@ internal object OxygenPdf {
         }
     }
 
+    // Keys in the original DoseTrack are the start dates of the noon-to-noon intervals.
+    private fun Canvas.alcoholGraph(rows:List<NightResult>,alcohol:Map<LocalDate,Double>,x:Float,y:Float,w:Float,h:Float,slots:Long,compact:Boolean) {
+        val blue=alcoholBlue.toArgb()
+        val left=x+28
+        val width=(w-28)/slots.toFloat()
+        val base=y+10+h
+        val positions=if(compact) rows.mapIndexed { i,r -> r.day to i.toLong() }.toMap() else emptyMap()
+        val points=alcohol.mapNotNull { (start,grams) ->
+            val end=start.plusDays(1)
+            val k=if(compact) positions[end] ?: return@mapNotNull null else ChronoUnit.DAYS.between(rows.first().day,end)
+            if(k in 0L until slots) k to grams else null
+        }
+        text("Alkohol (g/Tag)",x,y,9f,blue,true)
+        if(points.isEmpty()) {
+            text("Keine Angabe",left,base-h/2,8f,muted)
+            return
+        }
+        val ceiling=ceil(points.maxOf { it.second }).coerceAtLeast(1.0)
+        text(fmtShort(ceiling),left-4,y+13,8f,blue,align=Paint.Align.RIGHT)
+        text("0",left-4,base,8f,blue,align=Paint.Align.RIGHT)
+        drawLine(left,base,x+w,base,pen(7f,Color.LTGRAY))
+        val paint=pen(8f,blue)
+        for((k,g) in points) {
+            val a=left+width*k.toFloat()
+            val top=base-(g/ceiling*h).toFloat()
+            if(g==0.0) drawRect(a,base-1.6f,a+width*.91f,base,paint)
+            else drawRect(a,top.coerceAtMost(base-2),a+width*.91f,base,paint)
+            if(slots<=5) text(fmtShort(g),a+width/2,base+11,8f,blue,true,Paint.Align.CENTER)
+        }
+    }
+
     private fun clock(seconds:Double,minutes:Boolean=false):String {
         val n=(seconds/(if(minutes) 60 else 1)).roundToInt()
         return "${n/60}:${(n%60).toString().padStart(2,'0')}"
     }
-    private fun Canvas.summary(rows:List<NightResult>,compact:Boolean) {
+    private fun Canvas.summary(rows:List<NightResult>,compact:Boolean,alcohol:Map<LocalDate,Double>?,measured:Int) {
         val n=rows.size
         val slots=if(compact) n.toLong() else ChronoUnit.DAYS.between(rows.first().day,rows.last().day)+1
         val long=slots>30
         val stats=rows.mapNotNull { it.stats }
-        text("$n Nächte   ·   Gültige Messzeit "+(if(stats.isEmpty()) "–" else clock(stats.sumOf { it.seconds.toDouble() },true)+" h:min")+"   ·   WearO2 alle 4 s",34f,98f,11f,teal,true)
+        text("$measured Nächte   ·   Gültige Messzeit "+(if(stats.isEmpty()) "–" else clock(stats.sumOf { it.seconds.toDouble() },true)+" h:min")+"   ·   WearO2 alle 4 s",34f,98f,11f,teal,true)
         OxygenScale.entries.forEachIndexed { i,m ->
-            if(long) graph(rows,m,34f,121f+109*i,526f,70f,slots,compact)
-            else graph(rows,m,34f+i*178,132f,168f,178f,slots,compact)
+            if(long) {
+                if(alcohol==null) graph(rows,m,34f,121f+109*i,526f,70f,slots,compact)
+                else graph(rows,m,34f,119f+85*i,526f,52f,slots,compact)
+            } else {
+                val x=34f+i*178
+                graph(rows,m,x,132f,168f,if(alcohol==null) 178f else 104f,slots,compact)
+                if(alcohol!=null) alcoholGraph(rows,alcohol,x,286f,168f,46f,slots,compact)
+            }
+        }
+        if(alcohol!=null) {
+            if(long) alcoholGraph(rows,alcohol,34f,376f,526f,39f,slots,compact)
+            text("Alkohol bis 12 Uhr am Aufwachdatum (24 h)   ·   Blaue Linie = 0 g   ·   Lücke = keine Angabe",34f,if(long) 442f else 367f,9f,alcoholBlue.toArgb())
         }
         val origin=if(long) 456f else 381f
         text("Aufwachdatum  ·  "+(if(compact) "Tage ohne Messung ausgeblendet" else "Kalendertage")+"  ·  Gestrichelt = Farbschwellen",34f,origin,9f,muted)
@@ -137,7 +178,7 @@ internal object OxygenPdf {
         OxygenInfo.method.forEach { y=paragraph(it,y,8.8f)+3 }
         source(3,38f,y); source(4,200f,y); source(5,395f,y)
     }
-    fun render(rows:List<NightResult>,from:LocalDate,to:LocalDate,compact:Boolean):ByteArray {
+    fun render(rows:List<NightResult>,from:LocalDate,to:LocalDate,compact:Boolean,alcohol:Map<LocalDate,Double>?=null):ByteArray {
         require(rows.isNotEmpty())
         val links=mutableListOf<PdfLink>()
         val bytes=ByteArrayOutputStream()
@@ -150,7 +191,14 @@ internal object OxygenPdf {
                         text("Gesundheits-Assistent (${BuildConfig.VERSION_NAME})   /   WearO2",34f,31f,10f,teal,true)
                         text(from.format(Exporter.d)+" – "+to.format(Exporter.d),560f,31f,10f,muted,align=Paint.Align.RIGHT)
                         text(if(i==1) "Sauerstoff im Schlaf" else "Was die Werte bedeuten",34f,64f,21f,ink,true)
-                        if(i==1) summary(rows,compact) else explain(links)
+                        if(i==1) {
+                            val calendar=if(compact || alcohol.isNullOrEmpty()) rows else {
+                                val days=alcohol.keys.map { it.plusDays(1) }.filter { it in from..to }.toSet()
+                                val measured=rows.map { it.day }.toSet()
+                                (rows+(days-measured).map { NightResult(it,null,null) }).sortedBy { it.day }
+                            }
+                            summary(calendar,compact,alcohol,rows.size)
+                        } else explain(links)
                         drawLine(34f,793f,560f,793f,pen(8f,muted))
                         text("Erstellt am "+LocalDate.now().format(Exporter.d),34f,812f,9f,muted)
                         text("$i / 2",560f,812f,9f,muted,align=Paint.Align.RIGHT)

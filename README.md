@@ -92,6 +92,8 @@ Praxismessungen, Tagesmessungen, manuelle Tages- und 24-Stunden-Mittel bleiben g
 
 ## Auswertung ab 1.12.0
 
+Ab 1.12.1 erscheint Alkohol in Diagrammen und PDFs blau. Bei aktiver Alkoholachse enthält auch der O₂-Nachtbericht Tagesmengen (12 Uhr bis 12 Uhr, dem Aufwachdatum am Ende des Fensters zugeordnet). Bis 30 Tage steht die blaue Reihe unter jeder Kennzahl, ab 31 Tagen einmal unter den drei gleich ausgerichteten Diagrammen. Eine blaue Nulllinie bedeutet 0 g, eine Lücke bedeutet keine Angabe.
+
 **Tage ohne Messwerte ausblenden** ist im Diagramm standardmäßig aus. Je Diagrammpaar bestimmen die tatsächlich belegten Tage der oberen Achse die gemeinsame Zeitachse. Der Schalter verkürzt Lücken, erhält Nullwerte und verändert keine gespeicherten Zeitpunkte. Bei Schlafdauer und Alkoholkonsum erfolgt die Zuordnung zum Endtag des 12–12-Uhr-Fensters.
 
 **WearO2 → PDF** bietet einen zweiseitigen Nachtbericht für den gewählten Zeitraum, unabhängig von Zoom, zweiter Achse und Pulsfilter. Bis 30 dargestellte Tage stehen die Diagramme nebeneinander, danach untereinander. Die Statistik berücksichtigt je Kennzahl alle verfügbaren Nächte gleich gewichtet. Für Diagramme mit Zoom oder Notizen den Nachtbericht ausschalten.

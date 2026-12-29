@@ -37,7 +37,7 @@ internal fun RegisterChart(chart:PrintChart) {
 }
 
 @Composable
-internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false) {
+internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null) {
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
@@ -69,7 +69,7 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
         busy=true
         scope.launch {
             try {
-                val bytes=withContext(Dispatchers.Default) { if(summary) OxygenPdf.render(nights,from,to,compact) else AnalysisPdf.render(plots,from,to,includeStats,appendix) }
+                val bytes=withContext(Dispatchers.Default) { if(summary) OxygenPdf.render(nights,from,to,compact,alcohol) else AnalysisPdf.render(plots,from,to,includeStats,appendix) }
                 val name="Auswertung-${LocalDate.now()}.pdf"
                 if(share) Backup.share(ctx,name,"application/pdf",bytes)
                 else { pending=bytes; save.launch(name) }
@@ -82,7 +82,7 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
     }
     if(open) AlertDialog(onDismissRequest={ open=false },title={ Text("PDF · A4 hochkant") },text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            if(nights.isNotEmpty()) Toggle("O₂-Nachtbericht",oxygen,"HBₒₓᵢ, ODI3 und T90 · alle gewerteten Nächte im gewählten Zeitraum, unabhängig von Zoom und Pulsfilter. Zwei Seiten mit Statistik und Quellen.") { oxygen=it }
+            if(nights.isNotEmpty()) Toggle("O₂-Nachtbericht",oxygen,"HBₒₓᵢ, ODI3 und T90 · alle gewerteten Nächte im gewählten Zeitraum, unabhängig von Zoom und Pulsfilter. Zwei Seiten mit Statistik und Quellen."+if(alcohol!=null) " Alkohol wird mit exportiert." else "") { oxygen=it }
             if(!oxygen || nights.isEmpty()) {
             Text("Bis zu zwei Diagramme pro Seite. Die Statistik gilt für den sichtbaren Zeitabschnitt jedes Diagramms.")
             Toggle("Statistische Kennzahlen",stats) { stats=it }

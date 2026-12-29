@@ -82,7 +82,7 @@ internal object AnalysisPdf {
             t.eventTimes!=null -> "O₂-Einzelereignisse"
             t.wear -> "O₂-Ereignisse/Nacht"
             else -> "Tagesdosis laut Plan · ${t.name} (${t.unit})"
-        },pen(10f,green,true))
+        },pen(10f,if(t.alcohol) alcoholBlue.toArgb() else green,true))
         val sleep=c.series.firstNotNullOfOrNull { it.sleep } ?: t?.sleep
         if(sleep!=null) {
             add("Schlafdauer nach Aufwachdatum · Mint = Voreinstellung · Hellblau = Oxymeter · Blau = manuell")
@@ -285,7 +285,8 @@ internal object AnalysisPdf {
                 val b=x(at.plusDays(1).sec())
                 when {
                     t.sleep!=null -> bar(at,z,sleepColor(t.sleep.getValue(day).source).toArgb())
-                    t.alcohol || t.burden -> bar(at,z,if(t.quartiles) oxiColor(z).toArgb() else green)
+                    t.alcohol -> bar(at,z,alcoholBlue.toArgb())
+                    t.burden -> bar(at,z,if(t.quartiles) oxiColor(z).toArgb() else green)
                     t.wear -> {
                         t.values[day.minusDays(1)]?.let { stroke(x(at.minusDays(1).sec()),y(it),a,y(z),green) }
                         dot(a,y(z),green)

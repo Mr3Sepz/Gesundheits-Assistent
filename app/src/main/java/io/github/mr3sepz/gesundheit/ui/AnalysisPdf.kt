@@ -190,7 +190,7 @@ internal object AnalysisPdf:PdfLayout() {
             c.extras.forEachIndexed { i,t ->
                 val y=split+step*(i+1)
                 g.drawText((t.name+" · "+t.unit).take(74),36f,y+27,chartPen(9f,ink,true))
-                plot(g,c.copy(track=t),y+34,y+step,Viewport(0.0,((t.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0)*1.12),true)
+                plot(g,c.copy(track=t),y+34,y+step,c.scales[i+1] ?: Viewport(0.0,((t.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0)*1.12),true)
             }
         }
     }

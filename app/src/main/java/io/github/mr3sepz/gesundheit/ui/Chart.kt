@@ -96,7 +96,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
     } else Viewport(minOf(lo,track.start(track.from).sec(),track.eventTimes?.firstOrNull()?.sec() ?: lo),
         maxOf(hi,track.start(track.to.plusDays(1)).sec(),(track.eventTimes?.lastOrNull()?.sec() ?: hi)))
     var vertical by remember(full,series) { mutableStateOf<Viewport?>(null) }
-    var lower by remember(track) { mutableStateOf<Viewport?>(null) }
+    val scales=remember(track,extra) { mutableStateMapOf<Int,Viewport>() }
     var selectedDay by remember(track) { mutableStateOf<LocalDate?>(null) }
     var selectedEvent by remember(track) { mutableStateOf<LocalDateTime?>(null) }
     var view by remember(full) { mutableStateOf(full) }; val x0 = view.from; val x1 = view.to
@@ -122,10 +122,10 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
     val right = if (track==null && pulse.isEmpty() && alarm.isEmpty()) 0f else with(androidx.compose.ui.platform.LocalDensity.current) { 43.dp.toPx() }
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
-    fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
+    fun reset() { view=full; vertical=null; scales.clear(); pick=null; selectedDay=null; selectedEvent=null }
     val rawLimit=if(track?.eventTimes!=null) (track.areas.values.maxOrNull() ?: 1.0).coerceAtLeast(.01) else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
     val limit=if(track?.quartiles==true) max(rawLimit,53.8) else rawLimit
-    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints,days,extra,data.first().points.mapNotNull { (at,_) -> alarm[actual(at)]?.let { at to it } }.toMap()))
+    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,scales[0] ?: Viewport(0.0,limit*1.12),trend,joinPoints,days,extra,data.first().points.mapNotNull { (at,_) -> alarm[actual(at)]?.let { at to it } }.toMap(),scales.toMap()))
     Column(modifier) {
         if(data.any { it.sleep!=null }) SleepLegend()
         val selected=pick
@@ -262,8 +262,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
             val trackColor = if(track.alcohol) alcoholTint(c.surface) else if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
             val individual=track.eventTimes!=null
             val base = Viewport(0.0,(if(index==0) limit else (track.values.values.maxOrNull() ?: 1.0).coerceAtLeast(.01))*1.12)
-            var extraY by remember(track) { mutableStateOf<Viewport?>(null) }
-            val scale = if(index==0) lower ?: base else extraY ?: base
+            val scale = scales[index] ?: base
             val tick = niceStep(scale.span,3)
             val trackLabel=when {
                 track.sleep!=null -> "Schlafdauer (h)"
@@ -306,7 +305,8 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                 } }
                 .plotGestures(full,left,right,28.dp) { zx,zy,fx,fy,dx,dy ->
                     view=view.change(full,zx,fx,dx,minimum)
-                    if(index==0) lower=scale.vertical(base,zy,fy,dy) else extraY=scale.vertical(base,zy,fy,dy)
+                    // Mehrere Gestenereignisse können vor der nächsten Recomposition eintreffen.
+                    scales[index]=(scales[index] ?: base).vertical(base,zy,fy,dy)
                 }) {
                 val h = size.height-28.dp.toPx()
                 val w = size.width-left-right

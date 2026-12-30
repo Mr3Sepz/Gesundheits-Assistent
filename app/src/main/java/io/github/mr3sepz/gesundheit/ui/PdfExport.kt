@@ -21,7 +21,7 @@ import kotlinx.coroutines.*
 
 internal data class PrintChart(
     val title:String,val series:List<Series>,val unit:String,val refs:List<Ref>,val bands:List<Band>,
-    val track:DoseTrack?,val view:Viewport,val upper:Viewport,val lower:Viewport,val trend:Boolean,val join:Boolean,val days:ChartDays?=null,val extras:List<DoseTrack> = emptyList(),val alarms:Map<java.time.LocalDateTime,Int> = emptyMap()
+    val track:DoseTrack?,val view:Viewport,val upper:Viewport,val lower:Viewport,val trend:Boolean,val join:Boolean,val days:ChartDays?=null,val extras:List<DoseTrack> = emptyList(),val alarms:Map<java.time.LocalDateTime,Int> = emptyMap(),val scales:Map<Int,Viewport> = emptyMap()
 )
 
 internal val LocalCharts=staticCompositionLocalOf<MutableMap<Any,PrintChart>?> { null }

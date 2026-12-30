@@ -308,7 +308,7 @@ object WearO2 {
                 if(prior!=null && detail(value).contains("O₂-Alarm laut CSV · Nicht verfügbar") &&
                     detail(prior).substringBefore("\nO₂-Alarm laut CSV")==detail(value).substringBefore("\nO₂-Alarm laut CSV")) prior else value
             }
-            val result=counted(old.copy(source=item.source,v2=item.v2),merged)
+            val result=counted(old.copy(source=item.source,v2=item.v2,v3=if(replace) item.v3 else old.v3),merged)
             result.takeIf { it!=old }
         }
     }

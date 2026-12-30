@@ -13,13 +13,13 @@ import java.time.LocalDateTime
 import kotlin.math.*
 
 /** A4 in PostScript-Punkten. Identische Schriftmessung für Umbruch und Ausgabe. */
-internal object AnalysisPdf {
+internal object AnalysisPdf:PdfLayout() {
     private const val TOP=81f
     private const val HEIGHT=702f
-    private val ink=Color.rgb(26,45,63)
+
     private val green=Color.rgb(19,108,71)
     private val grid=Color.rgb(216,225,230)
-    private fun pen(size:Float=10f,color:Int=ink,bold:Boolean=false)=Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private fun chartPen(size:Float=10f,color:Int=ink,bold:Boolean=false)=Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize=size; this.color=color; isFakeBoldText=bold
     }
     private fun wrap(text:String,p:Paint,width:Float=524f)=buildList<String> {
@@ -40,7 +40,7 @@ internal object AnalysisPdf {
     }
     private data class Block(val chart:PrintChart,val rows:List<Row>) {
         val textHeight=rows.sumOf { it.height.toDouble() }.toFloat()
-        val minimum=textHeight+if(chart.track==null) 184f else 266f
+        val minimum=textHeight+if(chart.track==null) 184f else 266f+chart.extras.size*90f
     }
     private fun Series.printColor():Int {
         val c=color.toArgb()
@@ -50,10 +50,11 @@ internal object AnalysisPdf {
     private fun metric(c:PrintChart)=OxygenScale.entries.firstOrNull { c.title.startsWith(it.title) } ?: OxygenScale.HB
     private fun block(c:PrintChart,stats:Boolean):Block {
         val rows=mutableListOf<Row>()
-        fun add(t:String,p:Paint=pen(),dot:Int?=null) {
+        fun add(t:String,p:Paint=chartPen(),dot:Int?=null) {
             wrap(t,p,if(dot==null) 524f else 508f).forEach { rows.add(Row(it,p,dot)) }
         }
-        add(c.title+"  ("+c.unit+")",pen(13f,ink,true))
+        add(c.title+"  ("+c.unit+")",chartPen(13f,ink,true))
+        if(c.alarms.isNotEmpty()) add("Gelbe Punkte · SpO₂-Alarm in % rechts · Grundlinie = Aus · ohne Punkt = unbekannt")
         val window=c.view.from..c.view.to
         if(c.days!=null) add("Zeitachse ohne leere Tage · erste Y-Achse bestimmt die Auswahl") else add("Zeitachse  "+c.view.from.time().format(Exporter.dt)+" – "+c.view.to.time().format(Exporter.dt))
         c.series.groupBy { it.name }.forEach { (name,list) ->
@@ -67,7 +68,7 @@ internal object AnalysisPdf {
                 values.isEmpty() -> " · keine Werte im Ausschnitt"
                 else -> " · Ø ${fmtShort(values.average())} · Min ${fmtShort(values.min())} · Max ${fmtShort(values.max())} · n = ${values.size}"
             }
-            add(name+(if(s.hollow) " (gestrichelt)" else "")+info,pen(),if(s.quartiles) null else s.printColor())
+            add(name+(if(s.hollow) " (gestrichelt)" else "")+info,chartPen(),if(s.quartiles) null else s.printColor())
         }
         if(c.refs.isNotEmpty()) add("Referenzlinien  "+c.refs.joinToString(" · ") { it.label })
         if(c.bands.any { it.high!=null || it.low!=null }) add("Grün hinterlegt · Referenzbereich"+if(c.join) " für gemessenes Gesamt-B12" else "")
@@ -81,8 +82,8 @@ internal object AnalysisPdf {
             t.burden -> if(t.eventTimes!=null) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
             t.eventTimes!=null -> "O₂-Einzelereignisse"
             t.wear -> "O₂-Ereignisse/Nacht"
-            else -> "Tagesdosis laut Plan · ${t.name} (${t.unit})"
-        },pen(10f,if(t.alcohol) alcoholBlue.toArgb() else green,true))
+            else -> "Tagesdosis · ${t.name} (${t.unit})"
+        },chartPen(10f,if(t.alcohol) alcoholBlue.toArgb() else green,true))
         val sleep=c.series.firstNotNullOfOrNull { it.sleep } ?: t?.sleep
         if(sleep!=null) {
             add("Schlafdauer nach Aufwachdatum · Mint = Voreinstellung · Hellblau = Oxymeter · Blau = manuell")
@@ -90,16 +91,16 @@ internal object AnalysisPdf {
         }
         if(c.series.any { it.quartiles } || t?.quartiles==true) {
             val m=if(c.series.any { it.quartiles }) metric(c) else OxygenScale.HB
-            add(m.title+" · gestrichelte Farbschwellen",pen(10f,ink,true))
+            add(m.title+" · gestrichelte Farbschwellen",chartPen(10f,ink,true))
             m.labels.forEachIndexed { i,label ->
-                add(label+" "+m.unit,pen(),oxiColors[i].toArgb())
+                add(label+" "+m.unit,chartPen(),oxiColors[i].toArgb())
             }
         }
         if(c.series.any { it.wear } || t?.wear==true) add("Studienvergleich · keine klinischen Grenzwerte oder Schlafapnoe-Diagnose")
         return Block(c,rows)
     }
 
-    fun render(charts:List<PrintChart>,from:LocalDate,to:LocalDate,stats:Boolean,notes:List<Entry>):ByteArray {
+    fun render(charts:List<PrintChart>,from:LocalDate,to:LocalDate,stats:Boolean,notes:List<Entry>,notice:String=""):ByteArray {
         require(charts.isNotEmpty())
         val blocks=charts.map { block(it,stats) }
         require(blocks.all { it.minimum<=HEIGHT }) { "Zu viele Beschriftungen für A4. Bitte weniger Reihen wählen." }
@@ -110,13 +111,7 @@ internal object AnalysisPdf {
                 val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,++number).create())
                 try {
                     val g=page.canvas
-                    g.drawColor(Color.WHITE)
-                    g.drawText(heading,34f,40f,pen(17f,ink,true))
-                    g.drawText(from.format(dDate)+" – "+to.format(dDate),34f,60f,pen(11f))
-                    g.drawLine(34f,69f,561f,69f,pen(color=grid))
-                    g.drawLine(34f,792f,561f,792f,pen(color=grid))
-                    g.drawText("Gesundheits-Assistent (${io.github.mr3sepz.gesundheit.BuildConfig.VERSION_NAME})  ·  Erstellt am "+LocalDate.now().format(dDate),34f,811f,pen())
-                    g.drawText("Seite $number",508f,811f,pen())
+                    g.frame("Auswertung",heading,from,to,number,notice,false)
                     draw(g)
                 } finally { doc.finishPage(page) }
             }
@@ -129,7 +124,7 @@ internal object AnalysisPdf {
                     else {
                         val h=(HEIGHT-20+a.minimum-b.minimum)/2
                         drawBlock(g,a,TOP,h)
-                        g.drawLine(34f,TOP+h+10,561f,TOP+h+10,pen(color=grid))
+                        g.drawLine(34f,TOP+h+10,561f,TOP+h+10,chartPen(color=grid))
                         drawBlock(g,b,TOP+h+20,HEIGHT-h-20)
                         i++
                     }
@@ -138,9 +133,9 @@ internal object AnalysisPdf {
             if(charts.any { c -> c.series.any { it.wear } || c.track?.wear==true }) {
                 val info=buildList<Row> {
                     fun paragraph(text:String,size:Float=11f,bold:Boolean=false) {
-                        val paint=pen(size,ink,bold)
+                        val paint=chartPen(size,ink,bold)
                         wrap(text,paint).forEach { add(Row(it,paint)) }
-                        add(Row("",pen(4f)))
+                        add(Row("",chartPen(4f)))
                     }
                     OxygenInfo.method.drop(2).forEach { paragraph(it,10f) }
                     paragraph("ODI3 und T90 · Onuki et al. (2023), Nakano (2007), Wang et al. (2022). Studienbeispiele und Links im O₂-Nachtbericht.",9f)
@@ -161,7 +156,7 @@ internal object AnalysisPdf {
                 }
             }
             val lines=notes.flatMap { e ->
-                listOf(Row(e.at.format(Exporter.dt),pen(11f,green,true)))+wrap(e.note,pen(11f)).map { Row(it,pen(11f)) }
+                listOf(Row(e.at.format(Exporter.dt),chartPen(11f,green,true)))+wrap(e.note,chartPen(11f)).map { Row(it,chartPen(11f)) }
             }
             var k=0
             while(k<lines.size) page("Tagebuchnotizen") { g ->
@@ -180,25 +175,33 @@ internal object AnalysisPdf {
     private fun drawBlock(g:Canvas,b:Block,top:Float,height:Float) {
         var y=top
         b.rows.forEach { r ->
-            r.dot?.let { g.drawCircle(39f,y+6,3.8f,pen(color=it)) }
+            r.dot?.let { g.drawCircle(39f,y+6,3.8f,chartPen(color=it)) }
             g.drawText(r.text,if(r.dot==null) 34f else 50f,y-r.paint.ascent(),r.paint)
             y+=r.height
         }
         val c=b.chart
         val h=height-b.textHeight-35
         val bottom=top+height-21
-        val split=if(c.track==null) bottom else bottom-h*.31f
+        val split=if(c.track==null) bottom else bottom-h*(.31f+.13f*c.extras.size)
         plot(g,c,y+12,split,c.upper,false)
-        if(c.track!=null) plot(g,c,split+18,bottom,c.lower,true)
+        if(c.track!=null) {
+            val step=(bottom-split)/(1+c.extras.size)
+            plot(g,c,split+18,split+step,c.lower,true)
+            c.extras.forEachIndexed { i,t ->
+                val y=split+step*(i+1)
+                g.drawText((t.name+" · "+t.unit).take(74),36f,y+27,chartPen(9f,ink,true))
+                plot(g,c.copy(track=t),y+34,y+step,c.scales[i+1] ?: Viewport(0.0,((t.values.values.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0)*1.12),true)
+            }
+        }
     }
     private fun plot(g:Canvas,c:PrintChart,top:Float,bottom:Float,scale:Viewport,secondary:Boolean) {
         val l=89f
-        val r=557f
+        val r=if(c.alarms.isEmpty()) 557f else 532f
         val v=c.view
         fun x(t:Double)=l+((t-v.from)/v.span*(r-l)).toFloat()
         fun y(value:Double)=bottom-((value-scale.from)/scale.span*(bottom-top)).toFloat()
-        val p=pen()
-        val rule=pen(color=grid).apply { strokeWidth=.55f }
+        val p=chartPen()
+        val rule=chartPen(color=grid).apply { strokeWidth=.55f }
         val step=niceStep(scale.span,((bottom-top)/23).toInt().coerceIn(2,7))
         var value=ceil(scale.from/step)*step
         repeat(10) {
@@ -237,7 +240,7 @@ internal object AnalysisPdf {
             val b=x(t.plusDays(1).sec())
             if(b<l || a>r) return
             if(z==0.0) stroke(a,y(0.0),b,y(0.0),color)
-            else g.drawRect(a,min(y(z),y(0.0)),max(a+.5f,b-.5f),max(y(z),y(0.0)),pen(color=color))
+            else g.drawRect(a,min(y(z),y(0.0)),max(a+.5f,b-.5f),max(y(z),y(0.0)),chartPen(color=color))
         }
         fun line(points:List<Pair<LocalDateTime,Double>>,color:Int,dash:Boolean=false) {
             fun path(values:List<Pair<LocalDateTime,Double>>,tone:Int,width:Float) {
@@ -255,7 +258,7 @@ internal object AnalysisPdf {
                 if(b.low!=null || b.high!=null) {
                     val a=if(i==0) l else x((c.bands[i-1].at.sec()+b.at.sec())/2)
                     val d=if(i==c.bands.lastIndex) r else x((b.at.sec()+c.bands[i+1].at.sec())/2)
-                    g.drawRect(a,b.high?.let { y(it) } ?: top,d,b.low?.let { y(it) } ?: bottom,pen(color=Color.argb(40,40,170,80)))
+                    g.drawRect(a,b.high?.let { y(it) } ?: top,d,b.low?.let { y(it) } ?: bottom,chartPen(color=Color.argb(40,40,170,80)))
                 }
             }
             c.refs.forEach { stroke(l,y(it.value),r,y(it.value),it.color.toArgb(),true,.9f) }
@@ -303,5 +306,17 @@ internal object AnalysisPdf {
             m.cuts.forEachIndexed { i,z -> stroke(l,y(z),r,y(z),oxiColors[i+1].toArgb(),true,1f) }
         }
         g.restore()
+        if(!secondary && c.alarms.isNotEmpty()) {
+            val low=min(80,c.alarms.values.filter { it>0 }.minOrNull() ?: 80)
+            fun pos(a:Int)=bottom-(bottom-top)*alarmFraction(a,low)
+            listOf(100,(low+100)/2,low,0).forEach { g.text(if(it==0) "Aus" else it.toString(),r+5,pos(it)+2,8f,muted) }
+            for((at,a) in c.alarms) {
+                val center=x(at.plusHours(12).sec())
+                if(center in l..r) {
+                    g.drawCircle(center,pos(a),3.7f,chartPen(8f,ink))
+                    g.drawCircle(center,pos(a),2.9f,chartPen(8f,Color.rgb(248,191,0)))
+                }
+            }
+        }
     }
 }

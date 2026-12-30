@@ -126,11 +126,14 @@ class ChartGestureTest {
         val day=start.toLocalDate()
         val series=Series("Demo",Color.Red,List(90) { start.plusDays(it.toLong()) to 100.0+it%25 })
         val track=DoseTrack("Test","mg",day,day.plusDays(89),mapOf(day to 5.0))
+        val others=listOf(track.copy(name="Zwei"),track.copy(name="Drei"))
         rule.setContent { AppTheme(Config()) { Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) {
-            LineChart(listOf(series),emptyList(),"mmHg",false,track=track)
+            androidx.compose.runtime.CompositionLocalProvider(LocalCompare provides Comparison(listOf(track)+others)) {
+                LineChart(listOf(series),emptyList(),"mmHg",false,track=track)
+            }
         } } }
         val top=rule.onNodeWithContentDescription("Diagramm.",substring=true)
-        val lower=rule.onNodeWithContentDescription("Tagesdosis laut Plan",substring=true)
+        val lower=rule.onNodeWithContentDescription("Tagesdosis · Test (mg)",substring=true)
         fun text(n: SemanticsNodeInteraction)=n.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
         fun zoom(n: SemanticsNodeInteraction, out: Boolean = false) {
             n.performScrollTo().performTouchInput {
@@ -162,6 +165,17 @@ class ChartGestureTest {
         rule.waitForIdle()
         assertEquals(t,text(top))
         assertEquals(l,text(lower))
+        val other=others.map { rule.onNodeWithContentDescription("Tagesdosis · "+it.name,substring=true) }
+        val before=other.map(::text)
+        other.forEachIndexed { index,node ->
+            zoom(node,true)
+            assertNotEquals(before[index],text(node))
+            assertEquals(l,text(lower))
+            assertEquals(t,text(top))
+        }
+        top.performScrollTo().performTouchInput { doubleClick() }
+        rule.waitForIdle()
+        assertEquals(before,other.map(::text))
     }
 
     @Test fun wearInfo() {

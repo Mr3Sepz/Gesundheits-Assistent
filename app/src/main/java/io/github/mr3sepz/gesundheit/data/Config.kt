@@ -8,6 +8,10 @@ enum class Look(val title: String) { MATERIAL("Material You"), CLASSIC("Classic 
 
 /** Sämtliche Einstellungen; werden als ein JSON-Text gespeichert und mitgesichert. */
 data class Config(
+    val labels:List<String> = listOf("Blutdruck","Cholesterin","Vitamin B","Vitamin D","Supplemente","Schmerzmittel","Antibiotika"),
+    val assigned:Map<String,List<String>> = emptyMap(),
+    val pressureLimits:Map<String,String> = emptyMap(),
+    val lastAlarm:Int? = null,
     val risk: Map<String,String> = emptyMap(),
     val hours: List<LocalTime> = Med.defaults, val planSort: Int = 5, val activeSort: Int = -1,
     val labDefaults: Map<String,String> = emptyMap(),
@@ -21,6 +25,7 @@ data class Config(
     fun unit(id: String) = units[id] ?: 0
 
     fun toJson(): Map<String, Any?> = mapOf(
+        "labels" to labels, "assigned" to assigned, "pressureLimits" to pressureLimits, "lastAlarm" to lastAlarm,
         "risk" to risk,
         "hours" to hours.map { it.toString() }, "planSort" to planSort, "activeSort" to activeSort, "labs" to labDefaults,
         "look" to look.name, "dark" to dark, "dynamic" to dynamic, "units" to units,
@@ -42,6 +47,10 @@ data class Config(
             fun list(k: String) = j[k] as? List<Map<String, Any?>> ?: emptyList()
             val p = map("person"); val r = map("rules")
             return Config(
+                labels=(j["labels"] as? List<String>) ?: d.labels,
+                assigned=map("assigned").mapValues { (it.value as? List<String>).orEmpty() },
+                pressureLimits=map("pressureLimits").mapValues { it.value.toString() },
+                lastAlarm=(j["lastAlarm"] as? Number)?.toInt(),
                 risk = map("risk").mapValues { it.value.toString() },
                 hours = (j["hours"] as? List<String>)?.map { LocalTime.parse(it) }?.takeIf { it.size == 4 } ?: Med.defaults,
                 planSort = i("planSort",5), activeSort = i("activeSort",-1), labDefaults = map("labs").mapValues { it.value.toString() },

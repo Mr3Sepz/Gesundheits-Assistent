@@ -167,3 +167,11 @@ Das Nachtmittel trägt das Aufwachdatum, der Tag reicht vom Aufwachen bis zum n�
 - Berechnungsregeln, Datenbank, Sicherungsformat und Offline-Betrieb bleiben unverändert.
 
 Die PDF übernimmt den Zoom und die zweite Achse. Die Kennzahlen zählen die Punkte der Hauptreihen im sichtbaren Zeitfenster. Der separat wählbare Notizanhang umfasst den gesamten ausgewählten Zeitraum. Bei zu vielen Beschriftungen für eine einzelne Seite fordert die App zur kleineren Auswahl auf.
+## Gesundheits-Assistent 1.13.0
+
+- Einzelne Einnahmen erscheinen mit identischem Anfangs- und Enddatum unter „Beendet“. Beide Planabschnitte haben eine Suche mit Mehrfachsuche über +. Eigene Labels gruppieren Medikamente.
+- Auf der zweiten Achse lassen sich bis zu drei Präparate eines Labels vergleichen. „Mit Event“ berücksichtigt Tage mit mindestens einem der gewählten Präparate. „Ohne Event“ zeigt Tage ohne diese Präparate und blendet die Vergleichsdiagramme im PDF aus. Die Statistik folgt der Auswahl.
+- Separate zweiseitige PDF-Berichte für Wachphase, Schlafphase und 24 Stunden mit Puls, Statistik und Quellen. Die Schlafauswertung enthält systolisches und diastolisches Dipping. Die Studiengruppen dienen nur der Orientierung.
+- Die Alarmschwelle des Oximeters kann beim Import und im Tagebuch erfasst werden. Gelbe Punkte im HBₒₓᵢ-Diagramm stehen für die Schwelle, ein Punkt auf der Grundlinie für „Aus“. Bei unbekannter Schwelle fehlt der Punkt. Der Import warnt vor möglichen Fehlalarmen durch die Blutdruckmanschette.
+
+Die App bleibt offline. Das ZIP-Sicherungsformat und der bisherige Entwicklungsschlüssel bleiben erhalten.

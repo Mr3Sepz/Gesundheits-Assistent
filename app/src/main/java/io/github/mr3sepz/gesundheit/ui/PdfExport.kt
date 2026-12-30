@@ -21,7 +21,7 @@ import kotlinx.coroutines.*
 
 internal data class PrintChart(
     val title:String,val series:List<Series>,val unit:String,val refs:List<Ref>,val bands:List<Band>,
-    val track:DoseTrack?,val view:Viewport,val upper:Viewport,val lower:Viewport,val trend:Boolean,val join:Boolean,val days:ChartDays?=null
+    val track:DoseTrack?,val view:Viewport,val upper:Viewport,val lower:Viewport,val trend:Boolean,val join:Boolean,val days:ChartDays?=null,val extras:List<DoseTrack> = emptyList(),val alarms:Map<java.time.LocalDateTime,Int> = emptyMap(),val scales:Map<Int,Viewport> = emptyMap()
 )
 
 internal val LocalCharts=staticCompositionLocalOf<MutableMap<Any,PrintChart>?> { null }
@@ -37,7 +37,9 @@ internal fun RegisterChart(chart:PrintChart) {
 }
 
 @Composable
-internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null) {
+internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison(),state:AppState?=null,items:List<Entry> = emptyList()) {
+    val bp=bpTypes.filter { id -> items.any { it.type==id && it.v1!=null && it.v2!=null } }
+    var selectedReport by remember(bp) { mutableStateOf(bp.firstOrNull().orEmpty()) }
     val ctx=LocalContext.current
     val scope=rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
@@ -61,16 +63,21 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
         }
     }
     fun export(share:Boolean) {
-        val plots=charts.values.toList()
+        val plots=charts.values.map { if(compare.mode==EventMode.WITHOUT) it.copy(track=null,extras=emptyList()) else it }
+        val id=selectedReport
         val includeStats=stats
         val summary=oxygen && nights.isNotEmpty()
-        val appendix=if(notes) entries.filter { it.type==T.NOTE && it.note.isNotBlank() && it.at.toLocalDate() in from..to }.sortedBy { it.at } else emptyList()
+        val appendix=if(notes && compare.mode!=EventMode.WITHOUT) entries.filter { compare.accepts(it.at.toLocalDate()) && it.type==T.NOTE && it.note.isNotBlank() && it.at.toLocalDate() in from..to }.sortedBy { it.at } else emptyList()
         open=false
         busy=true
         scope.launch {
             try {
-                val bytes=withContext(Dispatchers.Default) { if(summary) OxygenPdf.render(nights,from,to,compact,alcohol) else AnalysisPdf.render(plots,from,to,includeStats,appendix) }
-                val name="Auswertung-${LocalDate.now()}.pdf"
+                val bytes=withContext(Dispatchers.Default) { when {
+                    state!=null && id in bp -> PressurePdf.render(PressureReport(id,state,items),from,to,compare,compact)
+                    summary -> OxygenPdf.render(nights,from,to,compact,alcohol,compare)
+                    else -> AnalysisPdf.render(plots,from,to,includeStats,appendix,compare.notice)
+                } }
+                val name=(if(id in bp) "Blutdruck-"+phase(id) else "Auswertung")+"-${LocalDate.now()}.pdf"
                 if(share) Backup.share(ctx,name,"application/pdf",bytes)
                 else { pending=bytes; save.launch(name) }
             } catch(e:Exception) { pending=null; report(e) }
@@ -82,20 +89,23 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
     }
     if(open) AlertDialog(onDismissRequest={ open=false },title={ Text("PDF · A4 hochkant") },text={
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            if(nights.isNotEmpty()) Toggle("O₂-Nachtbericht",oxygen,"HBₒₓᵢ, ODI3 und T90 · alle gewerteten Nächte im gewählten Zeitraum, unabhängig von Zoom und Pulsfilter. Zwei Seiten mit Statistik und Quellen."+if(alcohol!=null) " Alkohol wird mit exportiert." else "") { oxygen=it }
-            if(!oxygen || nights.isEmpty()) {
+            if(bp.isNotEmpty()) Choice("Einzelbericht",bp.map { it to ("Blutdruck – "+phase(it)) }+("" to "Diagrammausschnitt"),selectedReport,{selectedReport=it})
+            if(compare.filtered) Text(compare.notice)
+            if(selectedReport in bp) Text("Zwei Seiten mit Statistik und Quellen für den gefilterten Zeitraum, unabhängig vom Zoom.")
+            else if(nights.isNotEmpty()) Toggle("O₂-Nachtbericht",oxygen,"HBₒₓᵢ, ODI3 und T90 · alle gewerteten Nächte im gewählten Zeitraum, unabhängig von Zoom und Pulsfilter. Zwei Seiten mit Statistik und Quellen."+if(alcohol!=null) " Alkohol wird mit exportiert." else "") { oxygen=it }
+            if(selectedReport !in bp && (!oxygen || nights.isEmpty())) {
             Text("Bis zu zwei Diagramme pro Seite. Die Statistik gilt für den sichtbaren Zeitabschnitt jedes Diagramms.")
             Toggle("Statistische Kennzahlen",stats) { stats=it }
-            Toggle("Tagebuchnotizen",notes,"Anhang für den gesamten gewählten Zeitraum, unabhängig vom Zoom.") { notes=it }
+            if(compare.mode!=EventMode.WITHOUT) Toggle("Tagebuchnotizen",notes,"Anhang für den gesamten gewählten Zeitraum, unabhängig vom Zoom.") { notes=it }
             if(charts.isEmpty()) Text("Keine Diagramme im Zeitraum.")
             }
         }
     },confirmButton={
-        TextButton({ export(false) },enabled=charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Speichern") }
+        TextButton({ export(false) },enabled=selectedReport in bp || charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Speichern") }
     },dismissButton={
         Row {
             TextButton({ open=false }) { Text("Abbrechen") }
-            TextButton({ export(true) },enabled=charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Teilen") }
+            TextButton({ export(true) },enabled=selectedReport in bp || charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Teilen") }
         }
     })
 }

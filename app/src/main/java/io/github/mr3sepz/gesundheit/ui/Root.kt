@@ -32,6 +32,8 @@ sealed interface Screen {
     data object Data : Screen; data object Import : Screen; data object Customs : Screen; data object Help : Screen; data object About : Screen; data class Message(val m: Msg) : Screen
 }
 class Nav {
+    var pastSearch by mutableStateOf(false)
+    var pastQuery by mutableStateOf("")
     var planSearch by mutableStateOf(false)
     var planQuery by mutableStateOf("")
     val stack = mutableStateListOf<Screen>(); var tab by mutableIntStateOf(0); var filter by mutableStateOf(DiaryFilter())

@@ -64,10 +64,14 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
         Kind.MEDICATION -> !attrs["name"].isNullOrBlank() && Med.fraction(amount) != null && (dose.isBlank() || parseNumber(dose) != null); Kind.NOTE -> note.isNotBlank(); else -> true }
     fun build(): Entry { val x = (e ?: Entry(type = type, at = at)).copy(at = if (avg) Pressure.stamp(type, at.toLocalDate()) else if(type==T.ALCOHOL) AlcoholDay.start(at.toLocalDate()) else at, note = note.trim(), attrs = attrs.filterValues { it.isNotEmpty() }.let { if (avg) it - "calc" - "n" - "full" else it }.toMap(), source = if (avg) "" else e?.source ?: "")
         return when (m.kind) { Kind.PRESSURE -> x.copy(v1 = base.first, v2 = dia.first, v3 = pulse.first); Kind.VALUE -> x.copy(v1 = base.first); Kind.DURATION -> x.copy(v1 = dur); Kind.MEDICATION -> x.copy(v1 = parseNumber(dose) ?: 0.0, v2 = Med.fraction(amount)); Kind.STOOL -> x.copy(v1 = i1.toDouble(), v2 = i2.toDouble()); else -> x.copy(v1 = i1.toDouble()) } }
+    val drugName=attrs["name"].orEmpty()
+    var tags by remember(drugName.medKey()) { mutableStateOf(s.config.assigned[drugName.medKey()].orEmpty()) }
     fun save() { tried = true; if (!ok) return; if (unit != s.config.unit(type)) Store.config { it.copy(units = it.units + (type to unit)) }; val item = build()
         rememberDefaults(refs)
+        if(type==T.MED) assignLabels(drugName,tags)
         Store.save(item.withRange(refs)); nav.back() }
     Page(m.name, nav::back, actions = { if (e != null) IconButton({ del = true }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", ::save, primary = true) }) {
+        if(type==T.MED && e==null) DoseSwitch(true)
         if (e?.calculated == true) Panel { Text("Dieser Durchschnitt wurde aus ${e.attrs["n"]} Messungen berechnet. Speicherst du ihn hier, gilt er als von Hand eingetragen und wird nicht mehr automatisch aktualisiert.") }
         else if (m.hint.isNotEmpty()) Small(m.hint)
         if (avg || type==T.ALCOHOL) DateField("Tag", at.toLocalDate(), { at = if(type==T.ALCOHOL) AlcoholDay.start(it) else it.atTime(12, 0) }, Modifier.fillMaxWidth()) else DateTimeRow(at) { at = it }
@@ -93,6 +97,7 @@ fun EntryForm(s: AppState, type: String, e: Entry?) {
             Kind.NOTE -> Choice("Wichtigkeit", Catalog.importance.mapIndexed { i, t -> i to t }, i1, { i1 = it })
             Kind.RESULT, Kind.VACCINE -> {}
             Kind.MEDICATION -> { MedName(s, attrs["name"] ?: "", tried) { n, p -> attrs["name"] = n; p?.let { dose = if (it.first > 0) fmtShort(it.first) else ""; attrs["unit"] = it.second } }
+                LabelEditor(s.config,drugName,tags) { tags=it }
                 DoseRow(dose, { dose = it }, attrs["unit"] ?: "mg", { attrs["unit"] = it }); Field("Anzahl", amount, { amount = it }, error = if (Med.fraction(amount) == null) "Zahl oder Bruch, z. B. 1/2" else null, hint = "Auch Brüche wie 1/2 oder 1 1/2")
                 Choice("Status", listOf(Med.TAKEN to "Genommen", Med.SKIPPED to "Ausgelassen") + if (e?.pending == true) listOf(Med.SCHEDULED to "Noch offen") else emptyList(), attrs["status"] ?: Med.TAKEN, { attrs["status"] = it }) }
         }
@@ -177,42 +182,48 @@ fun PanelForm(s: AppState, cat: Cat, at0: LocalDateTime?) {
 fun PlansPage(s: AppState) {
     val nav = LocalNav.current
     val now = LocalDateTime.now()
-    val query = if (nav.planSearch) nav.planQuery else ""
-    val filtered = s.plans.filter { PlanView.matches(it.name,query) }
-    val future = filtered.filter { it.start > now }.sortedBy { it.start }
-    val (on,off) = filtered.filter { it.start <= now }.partition { Med.active(it,now) }
-    Page("Medikamentenplan",nav::back,actions = {
-        IconButton({ nav.planSearch = !nav.planSearch }) {
-            Icon(if (nav.planSearch) Icons.Default.Close else Icons.Default.Search, if(nav.planSearch) "Suche schließen" else "Suche")
-        }
-    },bottom = { Btn("Medikament", { nav.go(Screen.Plan(null)) }, primary = true, icon = Icons.Default.Add) }) {
-        if (nav.planSearch) {
-            Small("„Aven + Lumo“ findet beide Medikamente. Leerzeichen vor und nach + sind optional.")
-            OutlinedTextField(query,{nav.planQuery=it},Modifier.fillMaxWidth(),singleLine=true,
-                label={ Text("Medikament suchen") }, trailingIcon={
-                    if (query.isNotEmpty()) IconButton({nav.planQuery=""}) { Icon(Icons.Default.Close,"Suchtext löschen") }
-                })
-        }
-        if (filtered.isEmpty()) Text(if (query.isBlank()) "Noch kein Plan." else "Keine Treffer")
-        if (on.isNotEmpty()) {
-            PlanRows(on,true,s.config.activeSort)
+    val singles=s.entries.filter { it.singleDose() }.associateBy { -it.id }
+    val ended=singles.map { (id,e) ->
+        MedPlan(id,e.attrs.getValue("name"),(e.v1 ?: 0.0)*(e.v2 ?: 1.0),e.attrs["unit"].orEmpty(),start=e.at,end=e.at)
+    }
+    val future=s.plans.filter { it.start>now }.sortedBy { it.start }
+    val (on,off)=s.plans.filter { it.start<=now }.partition { Med.active(it,now) }
+    Page("Medikamentenplan",nav::back,bottom={ Btn("Medikament",{nav.go(Screen.Plan(null))},primary=true,icon=Icons.Default.Add) }) {
+        if(on.isNotEmpty()) {
+            PlanRows(on,true,s.config.activeSort,s.config,emptyMap())
             if (on.any { it.scheme.isNotEmpty() }) Small("Schema: morgens – mittags – abends – nachts")
             if (!s.config.remind && on.any { it.alert }) Small("Erinnerungen sind in den Einstellungen ausgeschaltet.")
         }
         if (future.isNotEmpty()) Text("Geplant", style = MaterialTheme.typography.titleMedium)
         future.forEach { p -> Panel(p.label(), onClick = { nav.go(Screen.Plan(p)) }) { Small("Ab ${p.start.format(dDate)} · ${Med.compact(p)}") } }
-        if (off.isNotEmpty()) PlanRows(off,false,s.config.planSort)
+        if (off.isNotEmpty() || ended.isNotEmpty()) PlanRows(off+ended,false,s.config.planSort,s.config,singles)
+        if(s.plans.isEmpty() && ended.isEmpty()) Text("Noch keine Medikamente.")
     }
 }
 
 private val compactDate = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yy")
 
 @Composable
-private fun PlanRows(plans: List<MedPlan>, active: Boolean, sort: Int) {
+private fun PlanRows(all: List<MedPlan>, active: Boolean, sort: Int,c:Config,singles:Map<Long,Entry>) {
     val nav = LocalNav.current
     val labels = if (active) listOf("Medikament","Dosis","Einnahme","seit") else listOf("Medikament","Dosis","von","bis")
     val weights = if (active) listOf(34f,19f,27f,20f) else listOf(34f,19f,24f,23f)
-    Text((if (active) "Aktiv" else "Beendet")+" (${plans.size})",style=MaterialTheme.typography.titleLarge)
+    val open=if(active) nav.planSearch else nav.pastSearch
+    val query=if(!open) "" else if(active) nav.planQuery else nav.pastQuery
+    val plans=all.filter { PlanView.matches(it.name+" "+c.assigned[it.name.medKey()].orEmpty().joinToString(" "),query) }
+    val title=if(active) "Aktiv" else "Beendet"
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Text("$title (${plans.size})",style=MaterialTheme.typography.titleLarge)
+        IconButton({if(active) nav.planSearch=!open else nav.pastSearch=!open}) {
+            Icon(if(open) Icons.Default.Close else Icons.Default.Search,"$title durchsuchen")
+        }
+    }
+    if(open) {
+        OutlinedTextField(query,{if(active) nav.planQuery=it else nav.pastQuery=it},Modifier.fillMaxWidth(),singleLine=true,
+            label={Text("Name oder Label")},trailingIcon={IconButton({if(active) nav.planQuery="" else nav.pastQuery=""}) { Icon(Icons.Default.Clear,"Suchtext löschen") }})
+        Small("Mehrfachsuche mit +, z. B. Neb + Vitamin D. Ein Treffer genügt. Leerzeichen um + sind optional.")
+        if(plans.isEmpty()) Small("Keine Treffer")
+    }
     Column(verticalArrangement=Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
             labels.forEachIndexed { i,label ->
@@ -230,7 +241,7 @@ private fun PlanRows(plans: List<MedPlan>, active: Boolean, sort: Int) {
             }
         }
         PlanView.sorted(plans,active,sort).forEach { p ->
-            Surface(onClick={nav.go(Screen.Plan(p))},shape=MaterialTheme.shapes.medium,
+            Surface(onClick={singles[p.id]?.let { nav.edit(it) } ?: nav.go(Screen.Plan(p))},shape=MaterialTheme.shapes.medium,
                 color=if(active) Color(0xFFB9E89D) else Color(0xFF101012),
                 contentColor=if(active) Color(0xFF103B1D) else Color.White) {
                 Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=8.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -273,11 +284,15 @@ fun PlanForm(s: AppState, p0: MedPlan?) {
         it.dose != p0.dose || it.unit != p0.unit || it.times != p0.times || it.mode != p0.mode ||
             it.everyHours != p0.everyHours || it.amount != p0.amount || it.scheme != p0.scheme
     } == true
+    var tags by remember(p.name.medKey()) { mutableStateOf(s.config.assigned[p.name.medKey()].orEmpty()) }
     fun save(split: Boolean?) { tried = true; val n = build() ?: return
         if (p0 != null && schedule && split == null && p0.start < now && Med.active(p0,now)) { ask = "change"; return }
+        assignLabels(n.name,tags)
         if (split == true) { Store.savePlan(n.copy(id = 0, start = changeAt), p0!!.copy(end = changeAt.minusMinutes(1))) } else Store.savePlan(n); nav.back() }
     Page(if (p0 == null) "Neues Medikament" else "Medikament bearbeiten", nav::back, actions = { if (p0 != null) IconButton({ ask = "delete" }) { Icon(Icons.Default.Delete, "Löschen") } }, bottom = { Btn("Abbrechen", nav::back); Btn("Speichern", { save(null) }, primary = true) }) {
+        if(p0==null) DoseSwitch(false)
         MedName(s, p.name, tried) { n, d -> p = p.copy(name = n, unit = d?.second ?: p.unit); d?.let { dose = if (it.first > 0) fmtShort(it.first) else "" } }
+        LabelEditor(s.config,p.name,tags) { tags=it }
         DoseRow(dose, { dose = it }, p.unit, { p = p.copy(unit = it) })
         Text("Beginn", style = MaterialTheme.typography.labelLarge); DateTimeRow(p.start) { p = p.copy(start = it) }
         Toggle("Ende festlegen", p.end != null) { on -> p = p.copy(end = if (on) maxOf(now,p.start) else null) }
@@ -374,6 +389,7 @@ internal fun WearNight(e:Entry,initial:WearO2.Filter=WearO2.Filter.ALL) {
         }
     }
     Page("WearO2 · "+e.at.format(dDate),nav::back) {
+        AlarmChoice(e.v3?.toInt()) { value -> Store.setAlarm(e.id,value) }
         Row(verticalAlignment=Alignment.CenterVertically) {
             Text("O₂-Ereignisse · "+(e.v1 ?: 0.0).toInt(),Modifier.weight(1f),style=MaterialTheme.typography.titleLarge)
             IconButton({info=!info}) { Icon(Icons.Default.Info,"WearO2-Regel anzeigen") }
@@ -438,4 +454,54 @@ private fun SleepForm(s:AppState,e:Entry?) {
             Store.save(Sleep.make(day,a,b,Sleep.MANUAL,old)); nav.back()
         },primary=true,enabled=a!=b && day<=LocalDate.now())
     }
+}
+
+@Composable
+internal fun AlarmChoice(value:Int?,change:(Int?)->Unit) {
+    Choice("Alarmschwelle SpO₂", (listOf<Int?>(null,0)+(100 downTo 1)).map { it to alarmText(it) },value,change)
+}
+
+@Composable
+private fun LabelEditor(config:Config,name:String,selected:List<String>,set:(List<String>)->Unit) {
+    var edit by remember { mutableStateOf(false) }
+    var old by remember { mutableStateOf("") }
+    var input by remember { mutableStateOf("") }
+    Text("Labels · für alle Einträge mit diesem Namen")
+    Chips(config.labels.map { it to it },selected.toSet()) {
+        set(if(it in selected) selected-it else selected+it)
+    }
+    TextButton({ edit=true;old="";input="" }) { Text("＋ Label erstellen oder verwalten") }
+    if(edit) {
+        val n=input.trim()
+        fun update(next:String?) {
+            val previous=old
+            Store.config { c ->
+                val labels=(c.labels-previous)+listOfNotNull(next)
+                c.copy(labels=labels,assigned=c.assigned.mapValues { (_,items) ->
+                    items.mapNotNull { if(it==previous) next else it }
+                })
+            }
+            set((selected-previous)+listOfNotNull(next?.takeIf { previous.isEmpty() || previous in selected }))
+            edit=false
+        }
+        AlertDialog({edit=false},title={Text("Labels verwalten")},text={ Column {
+            Choice("Label",listOf("" to "Neues Label")+config.labels.map { it to it },old,{old=it;input=it})
+            Field("Bezeichnung",input,{input=it})
+            if(old!="") Text("Änderungen gelten auch für frühere Einträge. Medikamente bleiben erhalten.")
+        } },confirmButton={TextButton({update(n)},enabled=n.isNotEmpty() && config.labels.none { it!=old && it.equals(n,true) }) {Text("Speichern")} },
+        dismissButton={ Row {
+            if(old!="") TextButton({update(null)}) {Text("Label löschen")}
+            TextButton({edit=false}) {Text("Abbrechen")}
+        } })
+    }
+}
+private fun assignLabels(name:String,labels:List<String>) {
+    Store.config { c -> c.copy(assigned=c.assigned+(name.medKey() to labels.filter { it in c.labels })) }
+}
+@Composable
+private fun DoseSwitch(single:Boolean) {
+    val nav=LocalNav.current
+    Choice("Art der Einnahme",listOf(true to "Einmalige Einnahme",false to "Regelmäßige Einnahme"),single,{
+        if(it!=single) {nav.back();nav.go(if(it) Screen.Edit(T.MED) else Screen.Plan(null))}
+    })
 }

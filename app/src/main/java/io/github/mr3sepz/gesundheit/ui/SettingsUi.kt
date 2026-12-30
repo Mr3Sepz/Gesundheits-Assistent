@@ -90,6 +90,7 @@ fun TargetsPage(s: AppState) {
     val nav = LocalNav.current; var edit by remember { mutableStateOf<Goal?>(null) }; var orig by remember { mutableStateOf<Goal?>(null) }
     fun name(id: String) = Catalog.get(id)?.short ?: "Gesundheitsindex"
     Page("Ziele", nav::back, bottom = { Btn("Neues Ziel", { orig = null; edit = Goal(T.WEIGHT, Double.NaN, LocalDate.now(), LocalDate.now().plusMonths(3)) }, primary = true, icon = Icons.Default.Add) }) {
+        PressureTargets(s)
         if (s.config.targets.isEmpty()) Text("Leg zum Beispiel ein Ziel für Gewicht, Taille, Rauchen oder den Gesundheitsindex fest.")
         s.config.targets.forEach { t -> val u = Catalog.get(t.metric)?.unit(s.config.unit(t.metric)) ?: MUnit("Punkte"); Panel(name(t.metric), onClick = { orig = t; edit = t }) { Text("Ziel: ${u.format(t.goal)} ${u.label}"); Small("${t.from.format(dDate)} bis ${t.to.format(dDate)}") } } }
     edit?.let { t -> val m = Catalog.get(t.metric); val u = m?.unit(s.config.unit(t.metric)) ?: MUnit("Punkte"); var v by remember(t.metric) { mutableStateOf(if (t.goal.isNaN()) "" else u.format(t.goal)) }; val n = parseNumber(v)?.let { u.toBase(it) }?.takeIf { if (m != null) it in m.min..m.max else it in 0.0..100.0 }

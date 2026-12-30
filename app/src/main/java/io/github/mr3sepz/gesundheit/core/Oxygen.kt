@@ -78,7 +78,7 @@ internal enum class OxygenScale(val title:String,val unit:String,val cuts:List<D
     }
 }
 
-internal data class NightResult(val day:LocalDate,val hb:Double?,val stats:Oxygen?) {
+internal data class NightResult(val day:LocalDate,val hb:Double?,val stats:Oxygen?,val alarm:Int?=null) {
     fun value(scale:OxygenScale)=when(scale) {
         OxygenScale.HB -> hb
         OxygenScale.ODI -> stats?.odi

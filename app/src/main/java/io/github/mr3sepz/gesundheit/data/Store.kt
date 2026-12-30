@@ -118,7 +118,7 @@ object Store {
 
     fun save(vararg e: Entry, delete: Set<Long> = emptySet()) = launch { write(e.toList(), delete); Reminders.schedule(app) }
     fun delete(ids: Set<Long>) = launch { write(emptyList(), ids); Reminders.schedule(app) }
-    suspend fun importWear(nights:List<Entry>,bounds:Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>,replace:Boolean) = withContext(io) {
+    suspend fun importWear(nights:List<Entry>,bounds:Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>,replace:Boolean,alarm:Int?=null,overrideAlarm:Boolean=false) = withContext(io) {
         val state=flow.value
         val known=Sleep.index(state.entries)
         require(replace || state.entries.none { e -> e.type==T.WEAR && nights.any { it.at==e.at } })
@@ -131,10 +131,21 @@ object Store {
             Oxygen.attach(item,actual ?: old ?: Sleep.preset(day,state.config.rules)).takeIf { it!=old }
         }
         val index=known+Sleep.index(windows)
-        val ready=nights.map { WearO2.prepare(it,index.getValue(it.at.toLocalDate()),existing[it.at]) }
+        // v3 is reserved for the device alarm on WEAR only. Null = unknown, zero = disabled.
+        val ready=nights.map {
+            val old=existing[it.at]
+            WearO2.prepare(it,index.getValue(it.at.toLocalDate()),old).copy(
+                v3=if(old!=null && !overrideAlarm) old.v3 else alarm?.toDouble())
+        }
         val changes=WearO2.changes(ready,state.entries,true)
         if(changes.isNotEmpty() || windows.isNotEmpty()) write(changes+windows,emptySet())
+        configNow { it.copy(lastAlarm=alarm) }
         nights.size
+    }
+    fun setAlarm(id:Long,value:Int?)=launch {
+        flow.value.entries.firstOrNull { it.id==id && it.type==T.WEAR }?.let {
+            write(listOf(it.copy(v3=value?.toDouble())),emptySet(),false)
+        }
     }
     fun rateEvent(id:Long,key:String,choice:WearO2.Grade?)=launch {
         val state=flow.value
@@ -153,6 +164,7 @@ object Store {
             WearO2.reassess(night,index[day] ?: Sleep.preset(day,state.config.rules)).takeIf { it!=night }
         }
         if(changes.isNotEmpty()) write(changes,emptySet())
+
         nights.size
     }
     fun removeEvent(id:Long,key:String)=launch {

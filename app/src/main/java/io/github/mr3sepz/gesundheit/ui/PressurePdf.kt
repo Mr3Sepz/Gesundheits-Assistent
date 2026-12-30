@@ -90,7 +90,7 @@ internal object PressurePdf:PdfLayout() {
             text(d.format(Exporter.d),x(i),at+10,8f,muted,align=Paint.Align.CENTER);last=slots[i]
         } }
         at+=15
-        if(p.any { it!=null } && r.state.pulseHint(dates.toSet())) {text(if(compare.mode==EventMode.WITHOUT) "Bestimmte Blutdruckmittel können den Puls senken." else pulseCaution,34f,at+9,8.5f,teal,true);at+=14}
+        if(p.any { it!=null } && r.state.pulseHint(dates.toSet(),night)) {text(if(compare.mode==EventMode.WITHOUT) "Bestimmte Blutdruckmittel können den Puls senken." else pulseCaution,34f,at+9,8.5f,teal,true);at+=14}
         tracks.forEach { mini(it,dates,slots,count,at,34f);at+=36 }
         at+=7
         val panels=at

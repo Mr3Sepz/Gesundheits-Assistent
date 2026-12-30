@@ -65,3 +65,42 @@ internal data class Comparison(val tracks:List<DoseTrack> = emptyList(),val mode
 
 internal fun alarmText(v:Int?)=when(v) { null -> "Unbekannt"; 0 -> "Aus"; else -> "$v %" }
 internal fun alarmFraction(v:Int,lowest:Int):Float=if(v==0) 0f else .14f+.80f*(v-lowest)/(100-lowest)
+
+internal fun String.nightMetric()=this==T.PRESS_NIGHT || this==T.WEAR || this==T.SLEEP
+
+// Erst die einzelnen Zeitpunkte zuordnen, dann die Dosis je Aufwachdatum summieren.
+internal fun AppState.nightDrugTrack(key:Pair<String,String>,from:LocalDate,to:LocalDate):DoseTrack {
+    val (name,unit)=key
+    val known=plans.filter { it.name.medKey()==name.medKey() && it.unit==unit }
+    val start=if(from==LocalDate.MIN) minOf(to,known.minOfOrNull { it.start.toLocalDate() } ?: to,
+        entries.minOfOrNull { it.at.toLocalDate() } ?: to) else from
+    val calendar=Sleep.Calendar(entries,config.rules)
+    val begin=Sleep.end(calendar.night(start.minusDays(1)))
+    val end=Sleep.end(calendar.night(to))
+    val values=sortedMapOf<LocalDate,Double>()
+    val events=mutableSetOf<LocalDate>()
+    val unknown=mutableSetOf<LocalDate>()
+    fun add(at:java.time.LocalDateTime,dose:Double) {
+        if(at<begin || at>=end) return
+        val d=at.toLocalDate()
+        val night=if(at<Sleep.end(calendar.night(d))) d else d.plusDays(1)
+        events.add(night)
+        if(dose<=0 || unit.isBlank() || unit=="%") unknown.add(night)
+        else values[night]=(values[night] ?: 0.0)+dose
+    }
+    val replaced=mutableSetOf<Pair<String,String>>()
+    for(e in entries) {
+        if(e.type!=T.MED) continue
+        val plan=e.attrs["plan"]
+        val taken=e.attrs["status"]==Med.TAKEN
+        if(!plan.isNullOrBlank() && (taken || e.attrs["status"]==Med.SKIPPED))
+            replaced.add(plan to (e.attrs["slot"] ?: e.at.toString()))
+        if((e.singleDose() || taken) && e.attrs["name"].orEmpty().medKey()==name.medKey() &&
+            e.attrs["unit"].orEmpty()==unit) add(e.at,(e.v1 ?: 0.0)*(e.v2 ?: 1.0))
+    }
+    for(p in known) for(d in Med.doses(p,begin,end.minusNanos(1))) {
+        if((p.id.toString() to d.at.toString()) !in replaced) add(d.at,p.dose*d.amount)
+    }
+    unknown.forEach { values.remove(it) }
+    return DoseTrack(name,unit,start,to,values,events=events,byNight=true)
+}

@@ -5,8 +5,8 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 
 /** Compress only the display coordinates. Never modify diary dates. */
-internal class ChartDays(series:List<Series>) {
-    private val noon=series.any { it.style==PlotStyle.DAY_BAR && it.points.firstOrNull()?.first?.hour==12 }
+internal class ChartDays(series:List<Series>,nightSlots:Boolean=false) {
+    private val noon=nightSlots || series.any { it.style==PlotStyle.DAY_BAR && it.points.firstOrNull()?.first?.hour==12 }
     private val offset=if(noon) 12L else 0L
     private fun date(t:LocalDateTime)=t.plusHours(offset).toLocalDate()
     private val dates=series.flatMap { s -> s.points.filterNot { it.first.toLocalDate() in s.absent }.map { date(it.first) } }.distinct().sorted()

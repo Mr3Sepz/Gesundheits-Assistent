@@ -82,7 +82,7 @@ internal object AnalysisPdf:PdfLayout() {
             t.burden -> if(t.eventTimes!=null) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
             t.eventTimes!=null -> "O₂-Einzelereignisse"
             t.wear -> "O₂-Ereignisse/Nacht"
-            else -> "Tagesdosis · ${t.name} (${t.unit})"
+            else -> (if(t.byNight) "Dosis bis zum Aufwachen" else "Tagesdosis")+" · ${t.name} (${t.unit})"
         },chartPen(10f,if(t.alcohol) alcoholBlue.toArgb() else green,true))
         val sleep=c.series.firstNotNullOfOrNull { it.sleep } ?: t?.sleep
         if(sleep!=null) {

@@ -37,7 +37,7 @@ internal fun RegisterChart(chart:PrintChart) {
 }
 
 @Composable
-internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison(),state:AppState?=null,items:List<Entry> = emptyList()) {
+internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison(),state:AppState?=null,items:List<Entry> = emptyList(),nightCompare:Comparison=compare) {
     val bp=bpTypes.filter { id -> items.any { it.type==id && it.v1!=null && it.v2!=null } }
     var selectedReport by remember(bp) { mutableStateOf(bp.firstOrNull().orEmpty()) }
     val ctx=LocalContext.current
@@ -73,7 +73,7 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
         scope.launch {
             try {
                 val bytes=withContext(Dispatchers.Default) { when {
-                    state!=null && id in bp -> PressurePdf.render(PressureReport(id,state,items),from,to,compare,compact)
+                    state!=null && id in bp -> PressurePdf.render(PressureReport(id,state,items),from,to,if(id==T.PRESS_NIGHT) nightCompare else compare,compact)
                     summary -> OxygenPdf.render(nights,from,to,compact,alcohol,compare)
                     else -> AnalysisPdf.render(plots,from,to,includeStats,appendix,compare.notice)
                 } }

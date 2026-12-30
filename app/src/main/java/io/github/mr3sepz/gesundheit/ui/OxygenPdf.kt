@@ -10,44 +10,23 @@ import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.*
 
-internal object OxygenPdf {
-    private val ink=Color.rgb(26,45,63)
-    private val teal=Color.rgb(0,100,92)
-    private val pale=Color.rgb(237,246,244)
-    private val muted=Color.rgb(65,84,95)
-    private fun pen(z:Float,color:Int=ink,bold:Boolean=false,italic:Boolean=false)=Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize=z; this.color=color; isFakeBoldText=bold
-        if(italic) textSkewX=-.22f
-    }
-    private fun Canvas.text(s:String,x:Float,y:Float,z:Float=10f,color:Int=ink,bold:Boolean=false,align:Paint.Align=Paint.Align.LEFT) {
-        drawText(s,x,y,pen(z,color,bold).apply { textAlign=align })
-    }
-    private fun Canvas.paragraph(s:String,y:Float,z:Float,italic:Boolean=false):Float {
-        val p=pen(z,if(italic) muted else ink,italic=italic)
-        var at=y
-        for(line in s.lines()) {
-            var rest=line
-            while(rest.isNotEmpty()) {
-                var n=p.breakText(rest,true,518f,null).coerceAtLeast(1)
-                if(n<rest.length) n=rest.lastIndexOf(' ',n).takeIf { it>0 } ?: n
-                drawText(rest.substring(0,n),38f,at,p)
-                at+=z*1.25f
-                rest=rest.substring(n).trimStart()
-            }
-        }
-        return at
-    }
+internal object OxygenPdf:PdfLayout() {
     private fun Canvas.graph(values:List<NightResult>,m:OxygenScale,x:Float,y:Float,w:Float,h:Float,slots:Long,compact:Boolean) {
         text(m.title+"  ("+m.unit+")",x,y,10f,ink,true)
         val top=y+10
         val base=top+h
-        val right=x+w
+        val alarms=m==OxygenScale.HB && values.any { it.alarm!=null }
+        val low=minOf(80,values.mapNotNull { it.alarm?.takeIf { a -> a>0 } }.minOrNull() ?: 80)
+        val right=x+w-(if(alarms) 19f else 0f)
         val start=x+28
         val width=(right-start)/slots.toFloat()
         val limit=max(m.cuts.last(),values.mapNotNull { it.value(m) }.maxOrNull() ?: 0.0)*1.12
         fun py(v:Double)=base-(v/limit*h).toFloat()
         val mid=Paint.Align.CENTER
         val step=ceil(30f/width).toLong().coerceAtLeast(1)
+        if(alarms) listOf(100,(100+low)/2,low,0).forEach {
+            text(if(it==0) "Aus" else it.toString(),right+2,base-h*alarmFraction(it,low)+2,7f,muted)
+        }
         val bars=pen(9f)
         for((i,r) in values.withIndex()) {
             val k=if(compact) i.toLong() else ChronoUnit.DAYS.between(values.first().day,r.day)
@@ -55,6 +34,10 @@ internal object OxygenPdf {
             val v=r.value(m) ?: continue
             bars.color=oxiColors[m.band(v)].toArgb()
             drawRect(a,py(v).coerceAtMost(base-.65f),a+width*.91f,base,bars)
+            if(alarms) r.alarm?.let { z ->
+                drawCircle(a+width/2,base-h*alarmFraction(z,low),3.7f,pen(8f,ink))
+                drawCircle(a+width/2,base-h*alarmFraction(z,low),2.9f,pen(8f,Color.rgb(248,191,0)))
+            }
             if(slots<=5) text(fmt(v,if(m==OxygenScale.T90) 3 else 1),a+width/2,base+22,7.6f,teal,true,mid)
         }
         drawLine(start,base,right,base,pen(8f,muted))
@@ -106,7 +89,7 @@ internal object OxygenPdf {
         val n=(seconds/(if(minutes) 60 else 1)).roundToInt()
         return "${n/60}:${(n%60).toString().padStart(2,'0')}"
     }
-    private fun Canvas.summary(rows:List<NightResult>,compact:Boolean,alcohol:Map<LocalDate,Double>?,measured:Int) {
+    private fun Canvas.summary(rows:List<NightResult>,compact:Boolean,alcohol:Map<LocalDate,Double>?,measured:Int,more:Boolean) {
         val n=rows.size
         val slots=if(compact) n.toLong() else ChronoUnit.DAYS.between(rows.first().day,rows.last().day)+1
         val long=slots>30
@@ -114,11 +97,11 @@ internal object OxygenPdf {
         text("$measured Nächte   ·   Gültige Messzeit "+(if(stats.isEmpty()) "–" else clock(stats.sumOf { it.seconds.toDouble() },true)+" h:min")+"   ·   WearO2 alle 4 s",34f,98f,11f,teal,true)
         OxygenScale.entries.forEachIndexed { i,m ->
             if(long) {
-                if(alcohol==null) graph(rows,m,34f,121f+109*i,526f,70f,slots,compact)
-                else graph(rows,m,34f,119f+85*i,526f,52f,slots,compact)
+                if(alcohol==null && !more) graph(rows,m,34f,121f+109*i,526f,70f,slots,compact)
+                else graph(rows,m,34f,119f+(if(more) 76 else 85)*i,526f,if(more) 44f else 52f,slots,compact)
             } else {
                 val x=34f+i*178
-                graph(rows,m,x,132f,168f,if(alcohol==null) 178f else 104f,slots,compact)
+                graph(rows,m,x,132f,168f,if(alcohol==null && !more) 178f else 104f,slots,compact)
                 if(alcohol!=null) alcoholGraph(rows,alcohol,x,286f,168f,46f,slots,compact)
             }
         }
@@ -178,7 +161,7 @@ internal object OxygenPdf {
         OxygenInfo.method.forEach { y=paragraph(it,y,8.8f)+3 }
         source(3,38f,y); source(4,200f,y); source(5,395f,y)
     }
-    fun render(rows:List<NightResult>,from:LocalDate,to:LocalDate,compact:Boolean,alcohol:Map<LocalDate,Double>?=null):ByteArray {
+    fun render(rows:List<NightResult>,from:LocalDate,to:LocalDate,compact:Boolean,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison()):ByteArray {
         require(rows.isNotEmpty())
         val links=mutableListOf<PdfLink>()
         val bytes=ByteArrayOutputStream()
@@ -188,20 +171,25 @@ internal object OxygenPdf {
                 val page=doc.startPage(PdfDocument.PageInfo.Builder(595,842,i).create())
                 try {
                     with(page.canvas) {
-                        text("Gesundheits-Assistent (${BuildConfig.VERSION_NAME})   /   WearO2",34f,31f,10f,teal,true)
-                        text(from.format(Exporter.d)+" – "+to.format(Exporter.d),560f,31f,10f,muted,align=Paint.Align.RIGHT)
-                        text(if(i==1) "Sauerstoff im Schlaf" else "Was die Werte bedeuten",34f,64f,21f,ink,true)
+                        frame("WearO2",if(i==1) "Sauerstoff im Schlaf" else "Was die Werte bedeuten",from,to,i,compare.notice)
                         if(i==1) {
                             val calendar=if(compact || alcohol.isNullOrEmpty()) rows else {
                                 val days=alcohol.keys.map { it.plusDays(1) }.filter { it in from..to }.toSet()
                                 val measured=rows.map { it.day }.toSet()
                                 (rows+(days-measured).map { NightResult(it,null,null) }).sortedBy { it.day }
                             }
-                            summary(calendar,compact,alcohol,rows.size)
+                            summary(calendar,compact,alcohol,rows.size,compare.printTracks.any { !it.alcohol })
+                            if(rows.any { it.alarm!=null }) text("Gelb: SpO₂-Alarm (%) · Aus = Grundlinie",307f,98f,8f,muted)
+                            val others=compare.printTracks.filterNot { it.alcohol }
+                            if(others.isNotEmpty()) {
+                                val first=rows.first().day
+                                val count=if(compact) rows.size else ChronoUnit.DAYS.between(first,rows.last().day).toInt()+1
+                                val dates=rows.map { it.day }
+                                val pos=dates.mapIndexed { j,d -> if(compact) j else ChronoUnit.DAYS.between(first,d).toInt() }
+                                val start=if(count>30) 347f else 280f
+                                others.forEachIndexed { j,tr -> mini(tr,dates,pos,count,start+j*32,30f) }
+                            }
                         } else explain(links)
-                        drawLine(34f,793f,560f,793f,pen(8f,muted))
-                        text("Erstellt am "+LocalDate.now().format(Exporter.d),34f,812f,9f,muted)
-                        text("$i / 2",560f,812f,9f,muted,align=Paint.Align.RIGHT)
                     }
                 } finally { doc.finishPage(page) }
             }

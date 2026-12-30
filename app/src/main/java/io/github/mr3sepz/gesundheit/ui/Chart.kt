@@ -19,6 +19,8 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 import kotlin.math.*
 
+internal val LocalCompare=staticCompositionLocalOf { Comparison() }
+
 enum class PlotStyle { LINE, DAY_BAR, EVENT, POINTS }
 
 internal val alcoholBlue=Color(0xFF1565C0)
@@ -58,7 +60,7 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 /** Liniendiagramm: mit zwei Fingern zoomen, seitlich schieben, antippen für den genauen Wert, doppelt tippen zum Zurücksetzen. */
 @Composable
 fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false, title:String = "") {
-    val compact=Sel.compact && LocalAnalysis.current!=null
+    val compact=(Sel.compact || LocalCompare.current.filtered) && LocalAnalysis.current!=null
     val days=remember(compact,series) { if(compact) ChartDays(series) else null }
     key(days) {
         ChartBody(days?.let { series.map(it::series) } ?: series,refs,unit,trend,modifier,
@@ -73,6 +75,15 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
     val scaleType=OxygenScale.entries.firstOrNull { title.startsWith(it.title) } ?: OxygenScale.HB
     val data = series.filter { it.points.isNotEmpty() }.map { it.copy(points = it.points.sortedBy { p -> p.first }) }
     if (data.isEmpty()) { Text("Für diesen Zeitraum gibt es keine Werte."); return }
+    val comparison=LocalCompare.current
+    val state=LocalAnalysis.current
+    val extra=if(track!=null) comparison.tracks.drop(1).map { days?.track(it) ?: it } else emptyList()
+    val pulse=if(unit=="mmHg" && state!=null) data.mapNotNull { it.pressure }.distinct().map { id ->
+        val raw=state.entries.filter { it.type==id && it.v3!=null }.associate { it.at to it.v3!! }
+        id to data.first { it.pressure==id }.points.mapNotNull { (at,_) -> raw[actual(at)]?.let { at to it } }
+    }.filter { it.second.isNotEmpty() } else emptyList()
+    val alarm=if(title.startsWith("HBₒₓᵢ/Nacht")) state?.entries.orEmpty().filter { it.type==T.WEAR && it.v3!=null }.associate { it.at to it.v3!!.toInt() } else emptyMap()
+    val lowAlarm=minOf(80,alarm.values.filter { it>0 }.minOrNull() ?: 80)
     val quartiles=data.any { it.quartiles }
     val bars=data.any { it.style==PlotStyle.DAY_BAR }
     val precise=data.any { it.style==PlotStyle.EVENT } || track?.eventTimes!=null
@@ -108,18 +119,18 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
     y1 = upper.to
     step = niceStep(upper.span,5)
     val bottom = if (track==null) 28.dp else 8.dp
-    val right = if (track==null) 0f else with(androidx.compose.ui.platform.LocalDensity.current) { 43.dp.toPx() }
+    val right = if (track==null && pulse.isEmpty() && alarm.isEmpty()) 0f else with(androidx.compose.ui.platform.LocalDensity.current) { 43.dp.toPx() }
     val cur by rememberUpdatedState(Triple(data, y0, y1))
     val desc = "Diagramm. Y ${axis(y0,step)} bis ${axis(y1,step)}. " + data.joinToString(". ") { "${it.name}: ${it.points.size} Werte von ${fmtShort(it.points.minOf { p -> p.second })} bis ${fmtShort(it.points.maxOf { p -> p.second })} $unit, zuletzt ${fmtShort(it.points.last().second)}" }
     fun reset() { view=full; vertical=null; lower=null; pick=null; selectedDay=null; selectedEvent=null }
     val rawLimit=if(track?.eventTimes!=null) (track.areas.values.maxOrNull() ?: 1.0).coerceAtLeast(.01) else (track?.values?.values?.maxOrNull() ?: 0.0).takeIf { it>0 } ?: 1.0
     val limit=if(track?.quartiles==true) max(rawLimit,53.8) else rawLimit
-    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints,days))
+    RegisterChart(PrintChart(title,data,unit,refs,bands,track,view,upper,lower ?: Viewport(0.0,limit*1.12),trend,joinPoints,days,extra))
     Column(modifier) {
         if(data.any { it.sleep!=null }) SleepLegend()
         val selected=pick
         val type=selected?.first?.pressure
-        val state=LocalAnalysis.current
+        if(alarm.isNotEmpty()) Small("🟡 Alarmschwelle SpO₂ (%) · Aus auf der Grundlinie · kein Punkt = unbekannt"+(selected?.let { " · "+alarmText(alarm[actual(it.second)]) } ?: ""))
         if(state!=null && selected!=null && type!=null && type!=T.PRESS)
             PressureInfo(state,type,actual(selected.second),unit=="pro Minute")
         else Text(pick?.let { "${it.first.name}: ${if(it.second.toLocalDate() in it.first.absent) "–" else (if(scaleType==OxygenScale.T90) fmt(it.third,3) else fmtShort(it.third))+" "+unit} am ${if(days!=null && it.first.sleep!=null) Sleep.detail(it.first.sleep!!.getValue(it.second.toLocalDate())) else it.first.stamp(actual(it.second))}" + (bands.find { b -> b.at == it.second }?.let { b -> " · ${b.label}" } ?: "") } ?: if(data.any { it.style==PlotStyle.POINTS }) "$unit – Punkt antippen für Anzeigewert" else "$unit – Punkt antippen für den genauen Wert", style = MaterialTheme.typography.labelMedium, color = c.onSurfaceVariant)
@@ -152,6 +163,10 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
             val h = size.height - bottom.toPx(); val w = size.width - left - right
             fun px(t: LocalDateTime) = (left + (t.sec() - x0) / (x1 - x0) * w).toFloat()
             fun py(v: Double) = (h - (v - y0) / (y1 - y0) * h).toFloat()
+            if(alarm.isNotEmpty()) listOf(100,(100+lowAlarm)/2,lowAlarm,0).forEach { a ->
+                val label=tm.measure(if(a==0) "Aus" else "$a",st)
+                drawText(label,topLeft=Offset(left+w+5,h*(1f-alarmFraction(a,lowAlarm))-label.size.height*.75f))
+            }
             for (i in 0..8) {
                 val v = (ceil(y0/step)+i)*step
                 if (v>y1) break
@@ -228,15 +243,27 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                     val middle=py(cut)
                     drawLine(oxiColors[index+1],Offset(left,middle),Offset(left+w,middle),1.4.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(12f,8f)))
                 }
+                if(alarm.isNotEmpty()) data.first().points.forEach { (at,_) ->
+                    alarm[actual(at)]?.let { a ->
+                        val point=Offset(px(at.plusHours(12)),h*(1f-alarmFraction(a,lowAlarm))-4.dp.toPx())
+                        drawCircle(Color.DarkGray,5.dp.toPx(),point)
+                        drawCircle(Color(0xFFFFDA28),3.7.dp.toPx(),point)
+                    }
+                }
                 pick?.let { drawCircle(it.first.color, 8.dp.toPx(), Offset(px(it.second), py(it.third)), style = Stroke(2.dp.toPx())) }
             }
         }
+        if(alarm.isNotEmpty()) Spacer(Modifier.height(1.dp))
         if(quartiles) OxiLegend(scaleType)
-        if (track!=null) {
+        if(pulse.isNotEmpty() && state!=null) PulseStrip(pulse,state,left,right,view,days,comparison,selected?.second) { at ->
+            pick=data.firstNotNullOfOrNull { s -> s.points.find { it.first==at }?.let { Triple(s,it.first,it.second) } }
+        }
+        (listOfNotNull(track)+extra).forEachIndexed { index,track ->
             val trackColor = if(track.alcohol) alcoholTint(c.surface) else if (c.surface.luminance()<0.5f) Color(0xFF76E398) else Color(0xFF126639)
             val individual=track.eventTimes!=null
-            val base = Viewport(0.0,limit*1.12)
-            val scale = lower ?: base
+            val base = Viewport(0.0,(if(index==0) limit else (track.values.values.maxOrNull() ?: 1.0).coerceAtLeast(.01))*1.12)
+            var extraY by remember(track) { mutableStateOf<Viewport?>(null) }
+            val scale = if(index==0) lower ?: base else extraY ?: base
             val tick = niceStep(scale.span,3)
             val trackLabel=when {
                 track.sleep!=null -> "Schlafdauer (h)"
@@ -244,7 +271,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                 track.burden -> if(individual) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
                 individual -> "O₂-Einzelereignisse"
                 track.wear -> "O₂-Ereignisse/Nacht"
-                else -> "Tagesdosis laut Plan · ${track.name} (${track.unit})"
+                else -> "Tagesdosis · ${track.name} (${track.unit})"
             }
             Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=trackColor,style=MaterialTheme.typography.titleSmall)
             if(track.sleep!=null) SleepLegend()
@@ -279,7 +306,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                 } }
                 .plotGestures(full,left,right,28.dp) { zx,zy,fx,fy,dx,dy ->
                     view=view.change(full,zx,fx,dx,minimum)
-                    lower=(lower ?: base).vertical(base,zy,fy,dy)
+                    if(index==0) lower=scale.vertical(base,zy,fy,dy) else extraY=scale.vertical(base,zy,fy,dy)
                 }) {
                 val h = size.height-28.dp.toPx()
                 val w = size.width-left-right
@@ -443,4 +470,46 @@ private fun SleepLegend() {
             }
         }
     }
+}
+
+@Composable
+private fun PulseStrip(lines:List<Pair<String,List<Pair<LocalDateTime,Double>>>>,state:io.github.mr3sepz.gesundheit.data.AppState,
+                       left:Float,right:Float,view:Viewport,days:ChartDays?,comparison:Comparison,selected:LocalDateTime?,tap:(LocalDateTime)->Unit) {
+    val points=lines.flatMap { it.second }
+    val dates=points.map { days?.real(it.first)?.toLocalDate() ?: it.first.toLocalDate() }.toSet()
+    val hint=remember(state,dates) { state.pulseHint(dates) }
+    val band=lines.singleOrNull()?.let { line -> dates.map { state.config.person.pulseBand(line.first,it) }.distinct().singleOrNull() }
+    val lo=min(points.minOf { it.second },band?.first ?: 1000.0)-5
+    val hi=max(points.maxOf { it.second },band?.second ?: 0.0)+5
+    val tm=rememberTextMeasurer()
+    val st=MaterialTheme.typography.labelSmall.copy(color=MaterialTheme.colorScheme.onSurface)
+    val color=if(MaterialTheme.colorScheme.surface.luminance()<.5f) Color(0xFFCEADFF) else Color(0xFF6D3899)
+    Small("Puls /min"+(band?.let { " · Vergleich "+fmtShort(it.first)+"–"+fmtShort(it.second)+" (Langzeit-EKG)" } ?: ""))
+    Canvas(Modifier.fillMaxWidth().height(92.dp).pointerInput(view,points) {
+        detectTapGestures { o ->
+            val time=view.from+(o.x-left)/(size.width-left-right)*view.span
+            points.minByOrNull { abs(it.first.sec()-time) }?.let { tap(it.first) }
+        }
+    }) {
+        val w=size.width-left-right
+        fun x(at:LocalDateTime)=left+((at.sec()-view.from)*w/view.span).toFloat()
+        fun y(z:Double)=size.height*(1-(z-lo)/(hi-lo)).toFloat()
+        band?.let { (a,b) -> drawRect(Color(0x5548C774),Offset(left,y(b)),Size(w,y(a)-y(b))) }
+        listOf(band?.first ?: lo+3,band?.second ?: hi-3).forEach {
+            drawText(tm.measure(fmtShort(it),st),topLeft=Offset(left+w+3,y(it).coerceIn(0f,size.height-16.dp.toPx())))
+        }
+        clipRect(left,0f,left+w,size.height) {
+            lines.forEachIndexed { i,(_,line) ->
+                val tint=if(i==0) color else oxiColors[i%4]
+                var prev:Offset?=null
+                line.forEach { (at,v) ->
+                    val o=Offset(x(at),y(v))
+                    prev?.let { drawLine(tint,it,o,1.6.dp.toPx()) }
+                    drawCircle(tint,if(at==selected) 5.dp.toPx() else 3.dp.toPx(),o)
+                    prev=o
+                }
+            }
+        }
+    }
+    if(hint) Small(pulseCaution)
 }

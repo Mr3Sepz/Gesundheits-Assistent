@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.data.AppState
+import io.github.mr3sepz.gesundheit.data.Store
 import java.time.LocalDateTime
 
 internal fun pressureName(type:String) = if(type==T.PRESS) "Einzelmessungen"
@@ -74,4 +75,46 @@ internal fun PressureInfo(state:AppState,type:String,at:LocalDateTime,pulse:Bool
             }
         }
     },confirmButton={ TextButton({ open=false }) { Text("Schließen") } })
+}
+
+@Composable
+internal fun PressureSummary(s:AppState,items:List<Entry>,id:String) {
+    val r=remember(s,items,id) { PressureReport(id,s,items) }
+    var info by remember { mutableStateOf(false) }
+    Row(verticalAlignment=Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(r.classification)
+            Small("Ziel "+r.goalLabel+" · Abstand "+r.difference(0)+" / "+r.difference(1)+" mmHg")
+        }
+        IconButton({info=!info}) { Icon(Icons.Default.Info,"Blutdruck – Grenzwerte und Quellen") }
+    }
+    if(info) {
+        Small(r.info)
+        if(id==T.PRESS_NIGHT) {
+            Small("Systolisch · relative Gesamtsterberate (59.124 Personen, Median 10 Jahre)")
+            nightGroups.forEach { Small(it.joinToString("   ·   ")) }
+        }
+        val nav=LocalNav.current; TextButton({nav.go(Screen.Targets)}) { Text("Blutdruckziele bearbeiten") }
+    }
+}
+@Composable
+internal fun PressureTargets(s:AppState) {
+    Panel("Ärztliche Blutdruckziele") {
+        bpTypes.forEach { id ->
+            val saved=s.config.pressureLimits[id]
+            var sys by remember(saved) {mutableStateOf(saved?.substringBefore("/").orEmpty())}
+            var dia by remember(saved) {mutableStateOf(saved?.substringAfter("/").orEmpty())}
+            val a=sys.toIntOrNull()
+            val b=dia.toIntOrNull()
+            Text(phase(id)+" · "+(if(saved==null) "Auto" else "Indiv.")+" < "+s.config.bpTarget(id,java.time.LocalDate.now()).joinToString("/")+" mmHg")
+            Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                Field("Systolisch",sys,{sys=it},Modifier.weight(1f),true)
+                Field("Diastolisch",dia,{dia=it},Modifier.weight(1f),true)
+            }
+            Row {
+                TextButton({Store.config { it.copy(pressureLimits=it.pressureLimits+(id to "$a/$b")) }},enabled=a!=null && b!=null && a in 60..260 && b in 30 until a) { Text("Übernehmen") }
+                TextButton({sys="";dia="";Store.config {it.copy(pressureLimits=it.pressureLimits-id)} }) { Text("Automatisch") }
+            }
+        }
+    }
 }

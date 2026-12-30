@@ -83,6 +83,8 @@ fun ImportPage(s: AppState) {
     var bytes by remember { mutableStateOf<ByteArray?>(null) }; var file by remember { mutableStateOf("") }; var table by remember { mutableStateOf<Table?>(null) }; var p by remember { mutableStateOf(ImportProfile("", "")) }; var known by remember { mutableStateOf(false) }; var err by remember { mutableStateOf<String?>(null) }; var done by remember { mutableStateOf<String?>(null) }; var busy by remember { mutableStateOf(false) }; var edit by remember { mutableStateOf(false) }; var remember_ by remember { mutableStateOf(true) }
     fun load(b: ByteArray, d: Char? = null) { try { val t = TableReader.read(b, d); val hit = s.config.profiles.firstOrNull { Importer.matches(it, t) }; table = t; known = hit != null; p = (hit ?: Importer.suggest(t, file.substringBeforeLast('.').take(40).ifEmpty { "Neues Profil" })).copy(delimiter = d?.toString() ?: hit?.delimiter ?: ""); edit = p.maps.isEmpty(); err = null } catch (x: Exception) { table = null; err = x.message ?: "Die Datei lässt sich nicht lesen." } }
     var nights by remember { mutableStateOf<List<Entry>?>(null) }
+    var alarm by remember(nights) { mutableStateOf(s.config.lastAlarm) }
+    var overrideAlarm by remember(nights) { mutableStateOf(false) }
     var replaceWear by remember { mutableStateOf(false) }
     var bounds by remember { mutableStateOf<Map<LocalDate,Pair<LocalDateTime,LocalDateTime>>>(emptyMap()) }
     var report by remember { mutableStateOf<String?>(null) }
@@ -196,6 +198,10 @@ fun ImportPage(s: AppState) {
             val selectedNights=if(report==null || overwrite) items else items.filterNot { it.at in existing }
             val known=Sleep.index(s.entries)
             Panel("WearO2 · Vorschau") {
+                Text("⚠ Achtung – mögliche Fehlalarme! Bei Fingersensor an der linken Hand kann die Blutdruckmessung am selben Arm die Durchblutung kurz beeinträchtigen. Fehlalarme im Tagebuch manuell kennzeichnen.",color=MaterialTheme.colorScheme.error)
+                AlarmChoice(alarm) { alarm=it }
+                if(overlaps) Toggle("Gespeicherte Alarmschwellen ersetzen",overrideAlarm,"Sonst bleibt die Einstellung jeder vorhandenen Nacht erhalten.") { overrideAlarm=it }
+                if(report!=null) Small("Die Auswahl gilt für alle neuen Nächte im Ordner.")
                 if(report!=null) {
                     val previous=items.count { it.at in existing }
                     Small("${items.size-previous} neue · $previous vorhandene Nächte")
@@ -224,7 +230,7 @@ fun ImportPage(s: AppState) {
                     replaceWear=false; busy=true
                     scope.launch {
                         try {
-                            val count=Store.importWear(selectedNights,bounds,overlaps && (report==null || overwrite))
+                            val count=Store.importWear(selectedNights,bounds,overlaps && (report==null || overwrite),alarm,overrideAlarm)
                             done="WearO2 · $count Nacht/Nächte gespeichert"
                             nights=null
                         } catch(x:Exception) { err="WearO2-Import fehlgeschlagen: ${x.message}" }

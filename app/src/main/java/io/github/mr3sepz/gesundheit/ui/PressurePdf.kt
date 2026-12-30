@@ -37,7 +37,7 @@ internal object PressurePdf:PdfLayout() {
         val count=slots.last()+1
         val tracks=compare.printTracks
         val night=r.id==T.PRESS_NIGHT
-        val p=r.rows.map { it.v3 }
+        val p=r.rows.map { it.v3?.takeIf { pulse -> pulse>0 } }
         val sys=r.rows.map { it.v1!! }
         val dia=r.rows.map { it.v2!! }
         val band=dates.map { r.state.config.person.pulseBand(r.id,it) }.distinct().singleOrNull()
@@ -49,18 +49,18 @@ internal object PressurePdf:PdfLayout() {
         val blue=0xff2464ae.toInt()
         text("Systolisch (mmHg)",34f,114f,9f,red,true)
         text("Diastolisch (mmHg)",147f,114f,9f,blue,true)
-        text("Grün: Grenzwerte "+r.limits.joinToString("/"),269f,114f,9f,green,true)
+        text("Grün: Zielgrenzen "+r.target.joinToString("/"),269f,114f,9f,green,true)
         if(p.any { it!=null }) text("Puls rechts (/min)",550f,114f,9f,violet,true,Paint.Align.RIGHT)
-        val low=min(dia.min(),r.limits[1].toDouble())-6
-        val high=max(sys.max(),r.limits[0].toDouble())+6
+        val low=min(dia.min(),r.target[1].toDouble())-6
+        val high=max(sys.max(),r.target[0].toDouble())+6
         fun y(z:Double)=124f+((high-z)/(high-low)*h).toFloat()
         val rule=pen(8f,green).apply {strokeWidth=1f;pathEffect=DashPathEffect(floatArrayOf(4f,3f),0f)}
-        for(z in r.limits) {
+        for(z in r.target) {
             val a=y(z.toDouble())
             drawLine(58f,a,514f,a,rule)
             text(z.toString(),54f,a+3,8f,green,true,Paint.Align.RIGHT)
         }
-        for(z in (ceil(low/20).toInt()*20)..high.toInt() step 20) if(r.limits.none { abs(it-z)*h/(high-low)<11 }) {
+        for(z in (ceil(low/20).toInt()*20)..high.toInt() step 20) if(r.target.none { abs(it-z)*h/(high-low)<11 }) {
             drawLine(58f,y(z.toDouble()),514f,y(z.toDouble()),pen(8f,0xffdce4ea.toInt()))
             text("$z",54f,y(z.toDouble())+3,8f,muted,align=Paint.Align.RIGHT)
         }
@@ -153,8 +153,8 @@ internal object PressurePdf:PdfLayout() {
         }
         table(at+8,rows,18f,150f)
         at+=rows.size*18+23
-        val n=r.rows.count { it.v1!!>=r.limits[0] || it.v2!!>=r.limits[1] }
-        text("$n von ${dates.size} Mittelwerten erreichen mindestens eine Grenzlinie. Jede Messperiode zählt gleich.",34f,at,9f)
+        val n=r.rows.count { it.v1!!>=r.target[0] || it.v2!!>=r.target[1] }
+        text("$n von ${dates.size} Mittelwerten erreichen mindestens eine Zielgrenze. Jede Messperiode zählt gleich.",34f,at,9f)
         if(band!=null && p.any { it!=null }) text(if(r.id==T.PRESS_24H) "Hellgrün: MICS, mittlere 90 % im 24-h-EKG. Vergleich, kein Therapieziel." else "Hellgrün: Persson et al., mittlere 95 % im Langzeit-EKG, 50–65 Jahre, ohne Betablocker. Nur Orientierung.",34f,at+14,8.6f,muted)
         if(r.rows.any { it.attrs["full"]=="0" }) text("Einzelne Mittelwerte beruhen auf wenigen Messungen und sind eingeschränkt aussagekräftig.",34f,at+27,8.6f,muted)
     }
@@ -227,7 +227,7 @@ internal object PressurePdf:PdfLayout() {
         }
         val sources=listOf("ESC 2024 · Tabelle 5, Abschnitt 9.12" to "https://doi.org/10.1093/eurheartj/ehae178",
             if(night) "De la Sierra et al. 2024 · Tabellen 4 und 5" to "https://pubmed.ncbi.nlm.nih.gov/38477142/" else "Yang et al. 2019 · Tabellen 2, 3 und eTable 5" to "https://jamanetwork.com/journals/jama/fullarticle/2740719",
-            if(r.id==T.PRESS_24H) "Jarczok et al. 2021 · MICS, Supplement 2" to "https://doi.org/10.3389/fpsyg.2021.600865" else "Persson et al. 2024 · Tabelle 2" to "https://doi.org/10.1136/heartjnl-2023-323681",
+            if(r.id==T.PRESS_24H) "Jarczok et al. 2021 · MICS, Supplement 2" to "https://doi.org/10.3389/fnins.2021.600865" else "Persson et al. 2024 · Tabelle 2" to "https://doi.org/10.1136/heartjnl-2023-323681",
             "NICE NG136 · Abschnitt 1.4.22" to "https://www.nice.org.uk/guidance/ng136/chapter/recommendations")
         sources.take(if(day) 4 else 3).forEachIndexed { i,(name,url) ->
             val x=34f+268*(i%2);val y0=755f+17*(i/2)

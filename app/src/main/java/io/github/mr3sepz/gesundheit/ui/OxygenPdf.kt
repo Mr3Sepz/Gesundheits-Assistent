@@ -179,14 +179,14 @@ internal object OxygenPdf:PdfLayout() {
                                 (rows+(days-measured).map { NightResult(it,null,null) }).sortedBy { it.day }
                             }
                             summary(calendar,compact,alcohol,rows.size,compare.printTracks.any { !it.alcohol })
-                            if(rows.any { it.alarm!=null }) text("Gelb: SpO₂-Alarm (%) · Aus = Grundlinie",307f,98f,8f,muted)
+                            if(rows.any { it.alarm!=null }) text("Gelb: SpO₂-Alarm (%) · Aus = Grundlinie",560f,98f,8f,muted,align=Paint.Align.RIGHT)
                             val others=compare.printTracks.filterNot { it.alcohol }
                             if(others.isNotEmpty()) {
                                 val first=rows.first().day
                                 val count=if(compact) rows.size else ChronoUnit.DAYS.between(first,rows.last().day).toInt()+1
                                 val dates=rows.map { it.day }
                                 val pos=dates.mapIndexed { j,d -> if(compact) j else ChronoUnit.DAYS.between(first,d).toInt() }
-                                val start=if(count>30) 347f else 280f
+                                val start=if(count>30) 350f else 274f
                                 others.forEachIndexed { j,tr -> mini(tr,dates,pos,count,start+j*32,30f) }
                             }
                         } else explain(links)

@@ -130,7 +130,7 @@ class ChartGestureTest {
             LineChart(listOf(series),emptyList(),"mmHg",false,track=track)
         } } }
         val top=rule.onNodeWithContentDescription("Diagramm.",substring=true)
-        val lower=rule.onNodeWithContentDescription("Tagesdosis laut Plan",substring=true)
+        val lower=rule.onNodeWithContentDescription("Tagesdosis · Test (mg)",substring=true)
         fun text(n: SemanticsNodeInteraction)=n.fetchSemanticsNode().config[SemanticsProperties.ContentDescription].first()
         fun zoom(n: SemanticsNodeInteraction, out: Boolean = false) {
             n.performScrollTo().performTouchInput {

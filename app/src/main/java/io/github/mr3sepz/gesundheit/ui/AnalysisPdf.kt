@@ -54,6 +54,7 @@ internal object AnalysisPdf:PdfLayout() {
             wrap(t,p,if(dot==null) 524f else 508f).forEach { rows.add(Row(it,p,dot)) }
         }
         add(c.title+"  ("+c.unit+")",chartPen(13f,ink,true))
+        if(c.alarms.isNotEmpty()) add("Gelbe Punkte · SpO₂-Alarm in % rechts · Grundlinie = Aus · ohne Punkt = unbekannt")
         val window=c.view.from..c.view.to
         if(c.days!=null) add("Zeitachse ohne leere Tage · erste Y-Achse bestimmt die Auswahl") else add("Zeitachse  "+c.view.from.time().format(Exporter.dt)+" – "+c.view.to.time().format(Exporter.dt))
         c.series.groupBy { it.name }.forEach { (name,list) ->
@@ -81,7 +82,7 @@ internal object AnalysisPdf:PdfLayout() {
             t.burden -> if(t.eventTimes!=null) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
             t.eventTimes!=null -> "O₂-Einzelereignisse"
             t.wear -> "O₂-Ereignisse/Nacht"
-            else -> "Tagesdosis laut Plan · ${t.name} (${t.unit})"
+            else -> "Tagesdosis · ${t.name} (${t.unit})"
         },chartPen(10f,if(t.alcohol) alcoholBlue.toArgb() else green,true))
         val sleep=c.series.firstNotNullOfOrNull { it.sleep } ?: t?.sleep
         if(sleep!=null) {
@@ -195,7 +196,7 @@ internal object AnalysisPdf:PdfLayout() {
     }
     private fun plot(g:Canvas,c:PrintChart,top:Float,bottom:Float,scale:Viewport,secondary:Boolean) {
         val l=89f
-        val r=557f
+        val r=if(c.alarms.isEmpty()) 557f else 532f
         val v=c.view
         fun x(t:Double)=l+((t-v.from)/v.span*(r-l)).toFloat()
         fun y(value:Double)=bottom-((value-scale.from)/scale.span*(bottom-top)).toFloat()
@@ -305,5 +306,17 @@ internal object AnalysisPdf:PdfLayout() {
             m.cuts.forEachIndexed { i,z -> stroke(l,y(z),r,y(z),oxiColors[i+1].toArgb(),true,1f) }
         }
         g.restore()
+        if(!secondary && c.alarms.isNotEmpty()) {
+            val low=min(80,c.alarms.values.filter { it>0 }.minOrNull() ?: 80)
+            fun pos(a:Int)=bottom-(bottom-top)*alarmFraction(a,low)
+            listOf(100,(low+100)/2,low,0).forEach { g.text(if(it==0) "Aus" else it.toString(),r+5,pos(it)+2,8f,muted) }
+            for((at,a) in c.alarms) {
+                val center=x(at.plusHours(12).sec())
+                if(center in l..r) {
+                    g.drawCircle(center,pos(a),3.7f,chartPen(8f,ink))
+                    g.drawCircle(center,pos(a),2.9f,chartPen(8f,Color.rgb(248,191,0)))
+                }
+            }
+        }
     }
 }

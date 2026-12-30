@@ -221,8 +221,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                     listOf(Series(pre+"systolisch",x.series[(i*2)%8],rows.mapNotNull { e -> e.v1?.let { e.at to it } },pressure=m.id),
                         Series(pre+"diastolisch",x.series[(i*2+1)%8],rows.mapNotNull { e -> e.v2?.let { e.at to it } },true,pressure=m.id))
                 }
-                val refs = if (shown.size == 1) shown[0].refs.map { Ref(it.value,it.label,x.good) } else emptyList()
-                if(shown.size==1 && shown.first().id!=T.PRESS) PressureSummary(s,data,shown.first().id)
+                val refs = if(shown.size==1 && shown.first().id in bpTypes)
+                    s.config.bpTarget(shown.first().id,data.maxOf { it.at.toLocalDate() }).map { Ref(it.toDouble(),it.toString(),x.good) }
+                else if (shown.size == 1) shown[0].refs.map { Ref(it.value,it.label,x.good) } else emptyList()
+                if(shown.size==1 && shown.first().id in bpTypes && data.any { it.v1!=null && it.v2!=null }) PressureSummary(s,data,shown.first().id)
                 Block("Blutdruck – "+label,series,refs,"mmHg",track=track)
             } else {
                 if (combinedB12) {
@@ -286,6 +288,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
             if(m.id==T.SLEEP && l.any { it.source==Sleep.DEFAULT }) Small(Sleep.WARNING)
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
+            else if(m.id==T.MED) {
+                val v=l.mapNotNull { it.v1 }
+                Text("Ø "+fmtShort(v.average())+" "+mainDrug?.second+" an "+v.size+" Tagen mit bekannter Dosis")
+            }
             else { val v = l.mapNotNull { it.v1 }; Text("Durchschnitt ${u.format(v.average())} ${u.label} aus ${v.size} Werten"); Small("Kleinster ${u.format(v.min())}, größter ${u.format(v.max())}") } } }
         Spacer(Modifier.height(24.dp))
     }

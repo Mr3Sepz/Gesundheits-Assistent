@@ -131,10 +131,10 @@ object Med {
 /** Eine Auswahl umfasst nur gleichnamige Pläne mit derselben Einheit. */
 data class DoseTrack(val name: String, val unit: String, val from: LocalDate, val to: LocalDate,
                      val values: Map<LocalDate, Double>, val alcohol: Boolean = false,
-                     val wear: Boolean = false, val eventTimes: List<LocalDateTime>? = null, val sleep:Map<LocalDate,Entry>?=null, val wearLabel:String="",val burden:Boolean=false,val areas:Map<LocalDateTime,Double> = emptyMap(),val quartiles:Boolean=false,val compact:Boolean=false,val events:Set<LocalDate> = values.filterValues { it>0 }.keys) {
+                     val wear: Boolean = false, val eventTimes: List<LocalDateTime>? = null, val sleep:Map<LocalDate,Entry>?=null, val wearLabel:String="",val burden:Boolean=false,val areas:Map<LocalDateTime,Double> = emptyMap(),val quartiles:Boolean=false,val compact:Boolean=false,val events:Set<LocalDate> = values.filterValues { it>0 }.keys,val byNight:Boolean=false,val noonSlot:Boolean=false) {
     fun plotValue(day: LocalDate) = values[day]
-    fun start(day: LocalDate): LocalDateTime = if(compact) day.atStartOfDay() else if(sleep!=null) day.minusDays(1).atTime(12,0) else if(alcohol) AlcoholDay.start(day) else day.atStartOfDay()
-    fun dayAt(time: LocalDateTime): LocalDate = if(compact) time.toLocalDate() else if(sleep!=null) time.plusHours(12).toLocalDate() else if(alcohol) AlcoholDay.dayAt(time) else time.toLocalDate()
+    fun start(day: LocalDate): LocalDateTime = if(compact) day.atStartOfDay() else if(sleep!=null || noonSlot) day.minusDays(1).atTime(12,0) else if(alcohol) AlcoholDay.start(day) else day.atStartOfDay()
+    fun dayAt(time: LocalDateTime): LocalDate = if(compact) time.toLocalDate() else if(sleep!=null || noonSlot) time.plusHours(12).toLocalDate() else if(alcohol) AlcoholDay.dayAt(time) else time.toLocalDate()
 }
 
 object PlanView {

@@ -33,11 +33,11 @@ internal fun Person.pulseBand(id:String,d:LocalDate):Pair<Double,Double>? {
     }
 }
 internal const val pulseCaution="Bestimmte Blutdruckmittel wie Betablocker (z. B. Nebivolol) können den Puls senken."
-internal fun AppState.pulseHint(days:Set<LocalDate>):Boolean {
+internal fun AppState.pulseHint(days:Set<LocalDate>,night:Boolean=false):Boolean {
     if(days.isEmpty()) return false
     return drugs().any { key ->
         "Blutdruck" in config.assigned[key.first.medKey()].orEmpty() &&
-            drugTrack(key,days.min(),days.max()).events.any { it in days }
+            (if(night) nightDrugTrack(key,days.min(),days.max()) else drugTrack(key,days.min(),days.max())).events.any { it in days }
     }
 }
 internal fun dipping(wake:Double,sleep:Double)=100*(wake-sleep)/wake

@@ -73,7 +73,11 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         labels.map { ("" to "LABEL:$it") to "Label · $it" } +
         choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") }
     val selection = Sel.drug?.takeIf { key -> secondaryOptions.any { it.first==key } }
-    val basic = remember(selection,s.plans,from,to,raw,s.entries,chosen,wf) {
+    val hasNight=chosen.any { it.nightMetric() } && !Sel.table
+    val onlyNight=hasNight && chosen.all { it.nightMetric() }
+    val noonSlot=T.SLEEP in chosen || (T.WEAR in chosen && Sel.wearIndividual && !nightMode)
+    fun dose(key:Pair<String,String>)=if(onlyNight) s.nightDrugTrack(key,from,to).copy(noonSlot=noonSlot) else s.drugTrack(key,from,to)
+    val basic = remember(selection,s,from,to,raw,chosen,wf,onlyNight,noonSlot) {
         selection?.let { (name,unit) ->
             val wear = (selection==wearNightKey || selection==hbNightKey) || (selection==wearEventKey || selection==hbEventKey)
             val secondaryDates = when {
@@ -108,27 +112,37 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                 } else null
                 DoseTrack("O₂",if(hb) "%·min/h" else "Ereignisse",start,last,values,wear=true,eventTimes=events,wearLabel=wf.label,
                     burden=hb,quartiles=OxiReference.compare(hb,events!=null,wf),areas=if(hb && events!=null) Oxi.bars(nights).toMap() else emptyMap())
-            } else if(name.isNotEmpty()) s.drugTrack(name to unit,from,to) else null
+            } else if(name.isNotEmpty()) dose(name to unit) else null
         }
     }
     val group=selection?.takeIf { it.first.isEmpty() && it.second.startsWith("LABEL:") }?.second?.removePrefix("LABEL:")
-    val candidates=remember(s,group,from,to) {
+    val candidates=remember(s,group,from,to,hasNight,onlyNight,noonSlot) {
         if(group==null) emptyList() else choices.filter { group in s.config.assigned[it.first.medKey()].orEmpty() }
-            .map { s.drugTrack(it,from,to) }.filter { it.events.isNotEmpty() }
+            .map { dose(it) }.filter { it.events.isNotEmpty() ||
+                (hasNight && !onlyNight && s.nightDrugTrack(it.name to it.unit,from,to).events.isNotEmpty()) }
     }
     var selectedDrugs by remember(candidates) { mutableStateOf(candidates.take(3)) }
     val tracks=if(group==null) listOfNotNull(basic) else selectedDrugs
     var filterMode by remember(selection) { mutableStateOf(EventMode.ALL) }
     val compare=Comparison(tracks,if(Sel.table || tracks.isEmpty()) EventMode.ALL else filterMode)
     val track=compare.primary
-    val data=remember(raw,compare) { raw.filter { compare.accepts(if(it.type==T.ALCOHOL) it.at.toLocalDate().plusDays(1) else it.at.toLocalDate()) } }
+    val mixed=hasNight && !onlyNight && track!=null && !track.alcohol && !track.wear && track.sleep==null
+    val nightCompare=remember(s,compare,mixed,noonSlot,from,to) {
+        if(!mixed) compare else Comparison(tracks.map {
+            s.nightDrugTrack(it.name to it.unit,from,to).copy(noonSlot=noonSlot)
+        },compare.mode)
+    }
+    val data=remember(raw,compare,nightCompare) { raw.filter {
+        val filter=if(it.type.nightMetric()) nightCompare else compare
+        filter.accepts(if(it.type==T.ALCOHOL) it.at.toLocalDate().plusDays(1) else it.at.toLocalDate())
+    } }
     val results=rawResults.filter { compare.accepts(it.day) }
     val charts=remember { linkedMapOf<Any,PrintChart>() }
     val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
             if (combinedB12) B12Info()
-            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact || compare.filtered,compare.printTracks.firstOrNull()?.takeIf { it.alcohol }?.values,compare,s,data)
+            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact || compare.filtered,compare.printTracks.firstOrNull()?.takeIf { it.alcohol }?.values,compare,s,data,nightCompare)
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
@@ -181,7 +195,9 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             if(tracks.isNotEmpty()) {
                 Chips(EventMode.entries.map { it.name to it.label },setOf(filterMode.name)) { filterMode=EventMode.valueOf(it) }
                 if(track!=null && !track.alcohol && !track.wear && track.sleep==null)
-                    Small("Kalendertag der Messung, bei Schlafwerten Aufwachdatum. Plan plus Einzeleinnahmen, keine Aussage zur tatsächlichen Wirkung. Ohne Event = keine dokumentierte oder geplante Einnahme.")
+                    Small((if(hasNight) "Für Schlafwerte zählen Einnahmen ab dem vorherigen Aufwachen bis unmittelbar vor dem nächsten Aufwachen. Datum der Nacht = Aufwachdatum. Fehlende Aufwachzeiten aus den Einstellungen. " else "")+
+                        (if(!onlyNight) "Für andere Werte gilt der Kalendertag. " else "")+
+                        "Plan und Einzeleinnahmen, keine Aussage zur tatsächlichen Wirkung. Ohne Event = keine dokumentierte oder geplante Einnahme.")
             }
         }
         if((selection==wearEventKey || selection==hbEventKey) || (selection==wearNightKey || selection==hbNightKey)) {
@@ -214,18 +230,25 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             }
             else if(Sel.cat==Cat.WEAR) WearChart(data,x.series[0],Sel.wearIndividual,track,wf,Sel.burden)
             else if (Sel.cat == Cat.PRESSURE) {
-                val label=shown.joinToString(", ") { pressureName(it.id) }
-                val series = shown.flatMapIndexed { i,m ->
-                    val rows=data.filter { it.type==m.id }
-                    val pre=if(shown.size>1) pressureName(m.id)+" · " else ""
-                    listOf(Series(pre+"systolisch",x.series[(i*2)%8],rows.mapNotNull { e -> e.v1?.let { e.at to it } },pressure=m.id),
-                        Series(pre+"diastolisch",x.series[(i*2+1)%8],rows.mapNotNull { e -> e.v2?.let { e.at to it } },true,pressure=m.id))
+                // Unterschiedliche Zeitfenster brauchen getrennte Dosisachsen.
+                shown.groupBy { mixed && it.id==T.PRESS_NIGHT }.forEach { (isNight,metricsForAxis) ->
+                    val axis=if(isNight) nightCompare else compare
+                    val valuesForAxis=data.filter { e -> metricsForAxis.any { it.id==e.type } }
+                    if(valuesForAxis.isNotEmpty()) CompositionLocalProvider(LocalCompare provides axis) {
+                        val label=metricsForAxis.joinToString(", ") { pressureName(it.id) }
+                        val series = metricsForAxis.flatMapIndexed { i,m ->
+                            val rows=valuesForAxis.filter { it.type==m.id }
+                            val pre=if(metricsForAxis.size>1) pressureName(m.id)+" · " else ""
+                            listOf(Series(pre+"systolisch",x.series[(i*2)%8],rows.mapNotNull { e -> e.v1?.let { e.at to it } },pressure=m.id),
+                                Series(pre+"diastolisch",x.series[(i*2+1)%8],rows.mapNotNull { e -> e.v2?.let { e.at to it } },true,pressure=m.id))
+                        }
+                        val refs = if(metricsForAxis.size==1 && metricsForAxis.first().id in bpTypes)
+                            s.config.bpTarget(metricsForAxis.first().id,valuesForAxis.maxOf { it.at.toLocalDate() }).map { Ref(it.toDouble(),it.toString(),x.good) }
+                        else if (metricsForAxis.size == 1) metricsForAxis[0].refs.map { Ref(it.value,it.label,x.good) } else emptyList()
+                        if(metricsForAxis.size==1 && metricsForAxis.first().id in bpTypes && valuesForAxis.any { it.v1!=null && it.v2!=null }) PressureSummary(s,valuesForAxis,metricsForAxis.first().id)
+                        Block("Blutdruck – "+label,series,refs,"mmHg",track=axis.primary)
+                    }
                 }
-                val refs = if(shown.size==1 && shown.first().id in bpTypes)
-                    s.config.bpTarget(shown.first().id,data.maxOf { it.at.toLocalDate() }).map { Ref(it.toDouble(),it.toString(),x.good) }
-                else if (shown.size == 1) shown[0].refs.map { Ref(it.value,it.label,x.good) } else emptyList()
-                if(shown.size==1 && shown.first().id in bpTypes && data.any { it.v1!=null && it.v2!=null }) PressureSummary(s,data,shown.first().id)
-                Block("Blutdruck – "+label,series,refs,"mmHg",track=track)
             } else {
                 if (combinedB12) {
                     fun points(type: String) = data.filter { it.type == type }.mapNotNull { e -> B12Overview.totalPmol(e)?.let { e.at to it } }
@@ -278,7 +301,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
                         } else Series(m.short,x.series[i%8],points,signed=m.min<0)
                     }
                     val refs = if (ms.size == 1 && bands.isEmpty()) refs(s, ms[0], now).map { r -> val un = ms[0].unit(s.config.unit(ms[0].id)); Ref(un.fromBase(r.value), un.format(r.value), listOf(x.good, x.warn, x.bad)[r.level]) } else emptyList()
-                    Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,track)
+                    val axis=if(metric.id==T.SLEEP) nightCompare else compare
+                    CompositionLocalProvider(LocalCompare provides axis) {
+                        Block(ms.joinToString(", ") { it.short }, series, refs, u, bands,axis.primary)
+                    }
                     if(metric.id==T.ALCOHOL) Small("12–12 Uhr · Lücke = keine Angabe · 0 g = alkoholfrei")
                     if (bands.isNotEmpty()) Small(bands.map { it.label }.distinct().joinToString(" / "))
                 }

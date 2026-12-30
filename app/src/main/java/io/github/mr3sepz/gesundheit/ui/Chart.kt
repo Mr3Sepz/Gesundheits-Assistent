@@ -61,7 +61,8 @@ fun niceStep(range: Double, n: Int): Double { val raw = range / n; val p = 10.0.
 @Composable
 fun LineChart(series: List<Series>, refs: List<Ref>, unit: String, trend: Boolean, modifier: Modifier = Modifier, bands: List<Band> = emptyList(), track: DoseTrack? = null, joinPoints: Boolean = false, title:String = "") {
     val compact=(Sel.compact || LocalCompare.current.filtered) && LocalAnalysis.current!=null
-    val days=remember(compact,series) { if(compact) ChartDays(series) else null }
+    val noon=track?.noonSlot==true
+    val days=remember(compact,series,noon) { if(compact) ChartDays(series,noon) else null }
     key(days) {
         ChartBody(days?.let { series.map(it::series) } ?: series,refs,unit,trend,modifier,
             days?.bands(bands) ?: bands,track?.let { days?.track(it) ?: it },joinPoints,title,days)
@@ -270,7 +271,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                 track.burden -> if(individual) "HBₒₓᵢ · Ereignisfläche (%·min)" else "HBₒₓᵢ/Nacht (%·min/h)"
                 individual -> "O₂-Einzelereignisse"
                 track.wear -> "O₂-Ereignisse/Nacht"
-                else -> "Tagesdosis · ${track.name} (${track.unit})"
+                else -> (if(track.byNight) "Dosis bis zum Aufwachen" else "Tagesdosis")+" · ${track.name} (${track.unit})"
             }
             Text(trackLabel+if(track.wearLabel.isEmpty()) "" else " · "+track.wearLabel,color=trackColor,style=MaterialTheme.typography.titleSmall)
             if(track.sleep!=null) SleepLegend()
@@ -298,7 +299,7 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                     pick=cur.first.asSequence().flatMap { series ->
                         series.points.asSequence().filter {
                             if(series.style==PlotStyle.DAY_BAR) tapped>=it.first.sec() && tapped<it.first.plusDays(1).sec()
-                            else if(track.alcohol) track.dayAt(it.first)==day else it.first.toLocalDate()==day
+                            else if(track.alcohol || track.noonSlot) track.dayAt(it.first)==day else it.first.toLocalDate()==day
                         }
                             .map { Triple(series,it.first,it.second) }
                     }.minByOrNull { abs(it.second.sec()-tapped) }
@@ -477,7 +478,8 @@ private fun PulseStrip(lines:List<Pair<String,List<Pair<LocalDateTime,Double>>>>
                        left:Float,right:Float,view:Viewport,days:ChartDays?,selected:LocalDateTime?,tap:(LocalDateTime)->Unit) {
     val points=lines.flatMap { it.second }
     val dates=points.map { days?.real(it.first)?.toLocalDate() ?: it.first.toLocalDate() }.toSet()
-    val hint=remember(state,dates) { state.pulseHint(dates) }
+    val night=lines.all { it.first==T.PRESS_NIGHT }
+    val hint=remember(state,dates,night) { state.pulseHint(dates,night) }
     val band=lines.singleOrNull()?.let { line -> dates.map { state.config.person.pulseBand(line.first,it) }.distinct().singleOrNull() }
     val lo=min(points.minOf { it.second },band?.first ?: 1000.0)-5
     val hi=max(points.maxOf { it.second },band?.second ?: 0.0)+5

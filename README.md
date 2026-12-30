@@ -175,3 +175,11 @@ Die PDF übernimmt den Zoom und die zweite Achse. Die Kennzahlen zählen die Pun
 - Die Alarmschwelle des Oximeters kann beim Import und im Tagebuch erfasst werden. Gelbe Punkte im HBₒₓᵢ-Diagramm stehen für die Schwelle, ein Punkt auf der Grundlinie für „Aus“. Bei unbekannter Schwelle fehlt der Punkt. Der Import warnt vor möglichen Fehlalarmen durch die Blutdruckmanschette.
 
 Die App bleibt offline. Das ZIP-Sicherungsformat und der bisherige Entwicklungsschlüssel bleiben erhalten.
+
+## Gesundheits-Assistent 1.13.1
+
+Bei Schlafblutdruck, Schlafdauer und WearO2 zählt eine Einnahme zur Nacht, die mit dem nächsten Aufwachen endet. Die Zuordnung beginnt beim vorherigen Aufwachen und endet unmittelbar vor dem nächsten. Fehlt eine Schlafzeit, gilt die Aufwachzeit aus den Einstellungen. Eine Änderung der Schlafzeit aktualisiert die Zuordnung auch rückwirkend.
+
+Die App wendet das Zeitfenster auf Einzelgaben, geplante Einnahmen, Labels, Filter, Statistik und PDF-Berichte an. Wach- und Schlafwerte erscheinen beim gemeinsamen Medikamentenvergleich in getrennten Diagrammen. Die Zuordnung beschreibt ein Zeitfenster und trifft keine Aussage über die Wirkungsdauer.
+
+Ein erneuter Import ist nicht erforderlich.

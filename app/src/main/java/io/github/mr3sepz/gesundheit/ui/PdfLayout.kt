@@ -54,7 +54,7 @@ internal open class PdfLayout {
         val color=if(t.alcohol) alcoholBlue.toArgb() else teal
         val w=456f/count
         val p=pen(8f,color)
-        val name=t.name+" ("+t.unit+")"
+        val name=(if(t.byNight) "Aufwachen bis Aufwachen · " else "")+t.name+" ("+t.unit+")"
         text(name.take(70)+"  ·  max. "+(values.filterNotNull().maxOrNull()?.let { fmtShort(it) } ?: "–"),58f,y+8,8f,color,true)
         val base=y+h-2
         drawLine(58f,base,514f,base,pen(8f,Color.LTGRAY))

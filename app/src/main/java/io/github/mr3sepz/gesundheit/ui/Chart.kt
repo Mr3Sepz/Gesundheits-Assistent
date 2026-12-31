@@ -104,11 +104,16 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
     var pick by remember(series,track) { mutableStateOf<Triple<Series, LocalDateTime, Double>?>(null) }
     val tm = rememberTextMeasurer(); val c = MaterialTheme.colorScheme; val st = MaterialTheme.typography.labelSmall.copy(color = c.onSurfaceVariant)
     val vis = data.flatMap { s -> s.points.filter { (it.first.sec() in x0..x1 || s.style==PlotStyle.DAY_BAR && it.first.sec()<x0 && it.first.plusDays(1).sec()>x0) }.map { it.second } }.ifEmpty { data.flatMap { s -> s.points.map { it.second } } }
+    val zones=remember(data,view) { pressureBands(data,view) }
     val near = refs.filter { it.value in vis.min() - (vis.max() - vis.min() + vis.max() * 0.15)..vis.max() + (vis.max() - vis.min() + vis.max() * 0.15) }
     var y0 = min(vis.min(), near.minOfOrNull { it.value } ?: 1e300); var y1 = max(vis.max(), near.maxOfOrNull { it.value } ?: -1e300)
     bands.filter { it.at.sec() in x0..x1 }.forEach { b ->
         b.low?.let { y0 = min(y0,it); y1=max(y1,it) }
         b.high?.let { y0 = min(y0,it); y1=max(y1,it) }
+    }
+    if(zones!=null) {
+        y0=min(y0,zones.bottom)
+        y1=max(y1,zones.top)
     }
     if(quartiles) y1=max(y1,scaleType.cuts.last())
     if(bars || data.any { it.style==PlotStyle.EVENT }) y0=min(0.0,y0)
@@ -164,6 +169,8 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
             val h = size.height - bottom.toPx(); val w = size.width - left - right
             fun px(t: LocalDateTime) = (left + (t.sec() - x0) / (x1 - x0) * w).toFloat()
             fun py(v: Double) = (h - (v - y0) / (y1 - y0) * h).toFloat()
+            if(zones!=null) drawContext.canvas.nativeCanvas.pressureBackground(zones,left,left+w,0f,h,
+                c.surface.luminance()<.5f,c.background.toArgb(),::py)
             if(alarm.isNotEmpty()) listOf(100,(100+lowAlarm)/2,lowAlarm,0).forEach { a ->
                 val label=tm.measure(if(a==0) "Aus" else "$a",st)
                 drawText(label,topLeft=Offset(left+w+5,h*(1f-alarmFraction(a,lowAlarm))-label.size.height*.75f))
@@ -233,6 +240,8 @@ private fun ChartBody(series:List<Series>,refs:List<Ref>,unit:String,trend:Boole
                     val radius = if(joinPoints) 4.dp.toPx() else max(if(s.average) 1 else 0,markerSize(shown.size)).dp.toPx()
                     if (radius>0) shown.forEach { p ->
                         val o = Offset(px(p.first),py(p.second))
+                        if(s.hollow && zones?.overlap(p.second)==true)
+                            drawCircle(Color(0xffed7373),radius+2.dp.toPx(),o)
                         drawCircle(s.color.copy(alpha=if (!joinPoints && trend && shown.size>3) .5f else 1f),radius,o)
                         if (s.hollow && shown.size<=30) drawCircle(c.surface,radius/2,o)
                     }

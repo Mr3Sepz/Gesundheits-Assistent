@@ -183,3 +183,9 @@ Bei Schlafblutdruck, Schlafdauer und WearO2 zählt eine Einnahme zur Nacht, die 
 Die App wendet das Zeitfenster auf Einzelgaben, geplante Einnahmen, Labels, Filter, Statistik und PDF-Berichte an. Wach- und Schlafwerte erscheinen beim gemeinsamen Medikamentenvergleich in getrennten Diagrammen. Die Zuordnung beschreibt ein Zeitfenster und trifft keine Aussage über die Wirkungsdauer.
 
 Ein erneuter Import ist nicht erforderlich.
+
+## Gesundheits-Assistent 1.13.2
+
+In den Blutdruckdiagrammen für Wachphase, Schlafphase und 24 Stunden markieren gelbe Bänder den erhöhten Bereich. Grün verblasst über 10 mmHg nach unten. Rot reicht mindestens 10 mmHg nach oben und bis mindestens 5 mmHg über die jeweilige Spitze. Der obere und der untere Blutdruckwert werden getrennt berücksichtigt. Bei einer Überschneidung hat Rot Vorrang vor Grün.
+
+Die Farben folgen den jeweiligen Referenzgrenzen, die gestrichelten Linien weiterhin den persönlichen Zielen. Die Bänder erscheinen in der Einzelansicht jeder Phase, im PDF-Ausschnitt und im jeweiligen Bericht. Bei mehreren gemeinsam dargestellten Phasen gelten unterschiedliche Grenzen. Daher bleibt der gemeinsame Hintergrund neutral.

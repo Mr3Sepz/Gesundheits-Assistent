@@ -200,6 +200,8 @@ internal object AnalysisPdf:PdfLayout() {
         val v=c.view
         fun x(t:Double)=l+((t-v.from)/v.span*(r-l)).toFloat()
         fun y(value:Double)=bottom-((value-scale.from)/scale.span*(bottom-top)).toFloat()
+        val zones=if(secondary) null else pressureBands(c.series,v)
+        if(zones!=null) g.pressureBackground(zones,l,r,top,bottom,false,Color.WHITE,::y)
         val p=chartPen()
         val rule=chartPen(color=grid).apply { strokeWidth=.55f }
         val step=niceStep(scale.span,((bottom-top)/23).toInt().coerceIn(2,7))
@@ -274,6 +276,8 @@ internal object AnalysisPdf:PdfLayout() {
                     } else if(t.sec() in v.from..v.to) {
                         val a=x(t.sec())
                         if(s.style==PlotStyle.EVENT) stroke(a,y(0.0),a,y(z),color)
+                        if(s.hollow && zones?.overlap(z)==true)
+                            g.drawCircle(a,y(z),3.7f,chartPen(color=0xffed7373.toInt()))
                         dot(a,y(z),color)
                     }
                 }

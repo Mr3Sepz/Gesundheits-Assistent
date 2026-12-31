@@ -51,9 +51,11 @@ internal object PressurePdf:PdfLayout() {
         text("Diastolisch (mmHg)",147f,114f,9f,blue,true)
         text("Grün: Zielgrenzen "+r.target.joinToString("/"),269f,114f,9f,green,true)
         if(p.any { it!=null }) text("Puls rechts (/min)",550f,114f,9f,violet,true,Paint.Align.RIGHT)
-        val low=min(dia.min(),r.target[1].toDouble())-6
-        val high=max(sys.max(),r.target[0].toDouble())+6
+        val zones=PressureBands(r.id,sys.max(),dia.max())
+        val low=min(zones.bottom,min(dia.min(),r.target[1].toDouble())-6)
+        val high=max(zones.top,max(sys.max(),r.target[0].toDouble())+6)
         fun y(z:Double)=124f+((high-z)/(high-low)*h).toFloat()
+        pressureBackground(zones,58f,514f,124f,124f+h,false,Color.WHITE,::y)
         val rule=pen(8f,green).apply {strokeWidth=1f;pathEffect=DashPathEffect(floatArrayOf(4f,3f),0f)}
         for(z in r.target) {
             val a=y(z.toDouble())
@@ -69,6 +71,7 @@ internal object PressurePdf:PdfLayout() {
             v.forEachIndexed { i,z ->
                 if(z!=null) {
                     if(i>0 && slots[i]-slots[i-1]==1) v[i-1]?.let {drawLine(x(i-1),pos(it),x(i),pos(z),paint)}
+                    if(color==blue && zones.overlap(z)) drawCircle(x(i),pos(z),3.7f,pen(8f,0xffed7373.toInt()))
                     drawCircle(x(i),pos(z),if(count>100) .9f else 2f,paint)
                 }
             }

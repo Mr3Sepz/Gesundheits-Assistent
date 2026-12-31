@@ -14,7 +14,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportTest {
-    private fun verify(bytes:ByteArray) {
+    private fun verify(bytes:ByteArray,inspect:(Bitmap)->Unit={}) {
         val path=File.createTempFile("report",".pdf",InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
         try {
             path.writeBytes(bytes)
@@ -27,6 +27,7 @@ class ReportTest {
                     b.eraseColor(Color.WHITE)
                     page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     assertTrue((80..740 step 4).count { y -> (30..565 step 3).any { x -> Color.red(b.getPixel(x,y))<170 } }>20)
+                    if(i==0) inspect(b)
                     b.recycle()
                 } }
             }
@@ -43,5 +44,33 @@ class ReportTest {
         for(id in bpTypes) verify(PressurePdf.render(PressureReport(id,s,rows),start,days.last(),c,true))
         verify(PressurePdf.render(PressureReport(T.PRESS_NIGHT,s,listOf(rows[14])),start,start,Comparison(),true))
         verify(OxygenPdf.render(days.mapIndexed { i,d -> NightResult(d,2.0+i,Oxygen(25000,25,88,10),listOf(null,0,90)[i%3]) },start,days.last(),true,null,c))
+    }
+
+    @Test fun pressureBackgroundAndPeak() {
+        val d=LocalDate.of(2040,5,1)
+        val rows=listOf(Entry(type=T.PRESS_DAY,at=d.atStartOfDay(),v1=175.0,v2=115.0))
+        val r=PressureReport(T.PRESS_DAY,AppState(rows),rows)
+        verify(PressurePdf.render(r,d,d,Comparison(),false)) { b ->
+            // Links von den Messpunkten und zwischen den Gitternetzlinien.
+            fun pixel(z:Double)=b.getPixel(110,(124+(181-z)*158/121).toInt())
+            fun red(z:Double)=Color.red(pixel(z))-Color.green(pixel(z))
+            assertTrue(red(175.0)>15)
+            assertTrue(red(115.0)>15)
+            assertTrue(Color.green(pixel(65.0))>Color.red(pixel(65.0)))
+            assertTrue(Color.red(pixel(125.0))-Color.blue(pixel(125.0))>40)
+        }
+        for(dark in listOf(false,true)) {
+            val b=Bitmap.createBitmap(200,280,Bitmap.Config.ARGB_8888)
+            val bg=if(dark) Color.rgb(30,30,34) else Color.WHITE
+            b.eraseColor(bg)
+            android.graphics.Canvas(b).pressureBackground(PressureBands(T.PRESS_DAY,175.0,115.0),0f,200f,0f,280f,dark,bg) { ((190-it)*2).toFloat() }
+            fun color(z:Int)=b.getPixel(50,(190-z)*2)
+            assertTrue(Color.red(color(115))>Color.green(color(115)))
+            assertTrue(Color.red(color(175))>Color.green(color(175)))
+            assertEquals(bg,color(181))
+            assertEquals(bg,color(59))
+            assertTrue(Color.green(color(68))>Color.red(color(68)))
+            b.recycle()
+        }
     }
 }

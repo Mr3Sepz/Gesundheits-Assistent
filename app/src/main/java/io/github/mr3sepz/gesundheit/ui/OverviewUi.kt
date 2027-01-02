@@ -32,17 +32,17 @@ internal object OverviewStyle {
 }
 
 @Composable
-internal fun FoldPanel(title:String,c:Config,body:@Composable ColumnScope.()->Unit) {
+internal fun FoldPanel(title:String,c:Config,save:((Config)->Config)->Unit={ Store.config(it) },body:@Composable ColumnScope.()->Unit) {
     val folded=title in c.folded
     Panel {
-        Row(Modifier.fillMaxWidth().clickable { Store.config { it.copy(folded=if(folded) it.folded+title else it.folded-title) } }.heightIn(min=36.dp),verticalAlignment=Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable { save { it.copy(folded=if(title in it.folded) it.folded-title else it.folded+title) } }.heightIn(min=36.dp),verticalAlignment=Alignment.CenterVertically) {
             Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium)
             Icon(if(folded) Icons.Default.ExpandMore else Icons.Default.ExpandLess,if(folded) "Aufklappen" else "Einklappen")
         }
         if(!folded) body()
     }
 }
-private fun Config.shows(k:String)=if(k in Liver.names) k in liverCards else k !in hiddenCards
+private fun Config.shows(k:String)=if(k in Liver.names) k in liverCards else if(k==Overview.LPA) k !in hiddenCards && !hiddenCards.containsAll(Overview.lpaIds) else k !in hiddenCards
 
 @Composable
 internal fun OverviewSettings(c:Config) {
@@ -54,7 +54,7 @@ internal fun OverviewSettings(c:Config) {
             if(open) ids.forEach { k ->
                 Toggle(Overview.names.getValue(k),c.shows(k)) { on -> Store.config {
                     if(k in Liver.names) it.copy(liverCards=if(on) it.liverCards+k else it.liverCards-k)
-                    else it.copy(hiddenCards=if(on) it.hiddenCards-k else it.hiddenCards+k)
+                    else it.copy(hiddenCards=if(on) (it.hiddenCards-k)-(if(k==Overview.LPA) Overview.lpaIds else emptySet()) else it.hiddenCards+k)
                 } }
             }
         }
@@ -106,7 +106,7 @@ private fun LabRows(d:OverviewData,keys:List<String>) {
         val p=Overview.vitaminLatest(k,d.labs,c)
         val estimated=p!=null && k==T.VIT_B12 && p!=points.lastOrNull()
         val strip=p?.let { Overview.strip(it) }
-        val value=if(p==null) "" else (if(estimated) "≈ " else "")+p.shown+" "+p.unit
+        val value=if(p==null) "" else (if(estimated) "≈ "+fmtShort(p.value) else p.shown)+" "+p.unit
         val missing=when(k) {
             "FLI" -> d.liver.issue() ?: "Keine eindeutige GGT-Messung."
             "DR" -> "AST und ALT vom selben Messzeitpunkt erforderlich. ALT muss positiv sein."
@@ -127,7 +127,7 @@ private fun LabRows(d:OverviewData,keys:List<String>) {
                 },Modifier.weight(2f),fontSize=11.sp)
             } else {
                 if(strip!=null) Gauge(strip,p.value,modifier=Modifier.weight(1f))
-                else Text(if(estimated) "geschätzt" else "Ohne Referenz",Modifier.weight(1f),fontSize=10.sp)
+                else Text("Ohne Referenz",Modifier.weight(1f),fontSize=10.sp)
                 Text(value.trim(),Modifier.weight(1f),color=OverviewStyle.ink(p.tone),fontSize=OverviewStyle.label,lineHeight=15.sp,textAlign=androidx.compose.ui.text.style.TextAlign.End)
             }
             InfoButton(name){selected=k}
@@ -149,6 +149,7 @@ private fun LabRows(d:OverviewData,keys:List<String>) {
                 (if(estimated || p==null) points.lastOrNull() else points.dropLast(1).lastOrNull())?.let {
                     Small("Vorher gemessen · ${it.shown} ${it.unit} am ${it.day.format(Exporter.d)}")
                 }
+                if(k==Overview.LPA) d.otherLpa.lastOrNull()?.let { Small("Anderes Messverfahren · ${it.shown} ${it.unit} am ${it.day.format(Exporter.d)}. Separat im Tagebuch.") }
                 if(k in Liver.names) LiverDetails(k)
                 else {
                     Small(overviewNote(k))

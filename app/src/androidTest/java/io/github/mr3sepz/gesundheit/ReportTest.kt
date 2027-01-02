@@ -32,6 +32,7 @@ class ReportTest {
                         // Sparse exports can have just one lab value. Check each selected block separately.
                         assertTrue("Kopf Seite ${i+1}",inkRows(20..77)>12)
                         assertTrue("Fuß Seite ${i+1}",inkRows(802..816)>3)
+                        if(blocks[i]==0) assertTrue("Details Seite ${i+1}",inkRows(80..740)>22)
                         repeat(blocks[i]) { j ->
                             val y=98+225*j
                             assertTrue("Titel Seite ${i+1} Block ${j+1}",inkRows(y-12..y+2)>4)
@@ -57,15 +58,21 @@ class ReportTest {
         }+listOf(T.TC,T.VIT_D,"ALT","AST").map { Entry(type=it,at=d.atStartOfDay(),v1=32.0) }
         val s=AppState(entries=entries)
         val full=OverviewPdf.render(OverviewData(s,d,null))!!
-        verify(full,6,listOf(3,3,1,3,1,3))
+        verify(full,12,listOf(0,0,0,0,0,0,1,3,0,1,0,0))
         val links=full.toString(Charsets.ISO_8859_1)
         assertTrue("Link zur Leberstudie fehlt",links.contains("15208167"))
-        assertEquals("Quellen auf allen sechs Seiten",6,Regex("/Annots ").findAll(links).count())
+        assertEquals("Seiten mit Quellen",8,Regex("/Annots ").findAll(links).count())
         val picked=OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf("ODI",T.TC))))!!
-        verify(picked,2,listOf(1,1))
+        verify(picked,3,listOf(1,0,0))
         assertFalse("Abgewählte Quelle enthalten",picked.toString(Charsets.ISO_8859_1).contains("15208167"))
         val one=OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf(T.VIT_D))))!!
-        verify(one,1,listOf(1))
+        verify(one,1,listOf(1)) { b ->
+            val colors=(118..172).map { b.getPixel(125,it) }
+            assertTrue("Vitamin D unterhalb",colors.any { Color.red(it)>Color.green(it)+10 })
+            assertTrue("Vitamin D im Bereich",colors.any { Color.green(it)>Color.red(it)+10 })
+        }
+        val active=Entry(type=T.HOLO_TC,at=d.atStartOfDay(),v1=65.0)
+        verify(OverviewPdf.render(OverviewData(AppState(entries=listOf(active)),d,null,OverviewPlan(setOf(T.VIT_B12))))!!,1,listOf(1))
         assertTrue("Quelle Vitamin D fehlt",one.toString(Charsets.ISO_8859_1).contains("VitaminD-HealthProfessional"))
         assertNull(OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf(T.APOB)))))
     }

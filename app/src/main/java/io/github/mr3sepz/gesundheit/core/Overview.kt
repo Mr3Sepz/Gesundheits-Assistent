@@ -28,6 +28,8 @@ internal data class Strip(val cuts:List<Double>,val tones:List<LiverTone>,val wi
 }
 internal object Overview {
     const val BP="Blutdruck"
+    const val LPA="LPA_ALL"
+    val lpaIds=setOf(T.LPA_MG,T.LPA_NMOL)
     const val FAT="Fette"
     const val LIVER="Galle / Leber"
     const val VIT="Vitamine"
@@ -36,10 +38,11 @@ internal object Overview {
     val dippers=listOf("DS","DD")
     val oxygen=OxygenScale.entries.map { it.name }
     val groups=linkedMapOf(BP to phases+dippers+"NIGHT",
-        FAT to listOf(T.LDL,T.HDL,T.TC,T.TGC,T.LPA_MG,T.LPA_NMOL,T.APOB),
+        FAT to listOf(T.LDL,T.HDL,T.TC,T.TGC,LPA,T.APOB),
         LIVER to Liver.labs+listOf("FLI","DR","R"),
         VIT to listOf(T.VIT_D,T.VIT_B12,T.HOLO_TC), OX to oxygen)
     val names=groups.values.flatten().associateWith { k -> when(k) {
+        LPA -> "Lipoprotein(a)"
         in phases -> phase(k)
         "DS" -> "Dipping systolisch"
         "DD" -> "Dipping diastolisch"
@@ -47,8 +50,7 @@ internal object Overview {
         in oxygen -> OxygenScale.valueOf(k).title
         else -> Liver.names[k] ?: Catalog.get(k)!!.name
     } }
-    val short=mapOf(T.LDL to "LDL",T.HDL to "HDL",T.TC to "Gesamt-Chol.",T.LPA_NMOL to "Lp(a) · nmol/l",
-        T.LPA_MG to "Lp(a) · mg/dl",T.APOB to "ApoB",T.VIT_D to "Vitamin D",T.VIT_B12 to "B12 gesamt",
+    val short=mapOf(T.LDL to "LDL",T.HDL to "HDL",T.TC to "Gesamt-Chol.",LPA to "Lp(a)",T.APOB to "ApoB",T.VIT_D to "Vitamin D",T.VIT_B12 to "B12 gesamt",
         T.HOLO_TC to "B12 HoloTC","AP" to "Alk. Phosphatase","BILI" to "Bilirubin ges.","DR" to "De-Ritis-Quot.","FLI" to "Fatty Liver Index")
     val windows=listOf(PeriodChoice(7),PeriodChoice(),PeriodChoice(90),PeriodChoice(0))
     val colors=listOf(LiverTone.GREEN,LiverTone.YELLOW,LiverTone.ORANGE,LiverTone.RED)
@@ -121,7 +123,11 @@ internal object Overview {
             val m=Catalog.get(k)!!
             val u=m.unit(c.unit(k))
             val pmol=B12Overview.totalPmol(Entry(type=T.HOLO_TC,at=active.at,v1=active.value))!!
-            return LiverPoint(k,active.at,u.fromBase(m.unit(1).toBase(pmol)),u.label,meaning="Schätzung aus HoloTC × 4 in pmol/l. Der Anteil ist individuell verschieden. Die Bewertung gilt nur für den gemessenen HoloTC-Wert.")
+            val reference=total?.range?.let { it.copy(low=it.low?.let(u::toBase),high=it.high?.let(u::toBase)).encode() }
+                ?: c.labDefaults[k]
+            val sample=Entry(type=k,at=active.at,v1=m.unit(1).toBase(pmol),attrs=reference?.let { mapOf("ref" to it) }.orEmpty())
+            val estimate=lab(sample,c,null)
+            return estimate.copy(meaning="Schätzung aus HoloTC × 4 in pmol/l. Der Anteil ist individuell verschieden. Die Farbe vergleicht den Schätzwert mit dem Gesamt-B12-Bereich. "+estimate.meaning)
         }
         return points[k]?.lastOrNull()
     }
@@ -131,9 +137,12 @@ internal class OverviewData(val state:AppState,val end:LocalDate,val ldl:LabRang
     val rows=state.entries.filter { it.at.toLocalDate()<=end && it.v1?.isFinite()==true }.sortedBy { it.at }
     fun from(t:String)=if(home) LocalDate.MIN else plan.period(t).start(end)
     val liver by lazy { Liver.evaluate(rows,state.config,from(Overview.LIVER),end) }
+    private val lpa by lazy { rows.filter { it.type in Overview.lpaIds && it.at.toLocalDate()>=from(Overview.FAT) }
+        .map { Overview.lab(it,state.config,null) } }
+    val otherLpa by lazy { lpa.filter { it.key!=lpa.lastOrNull()?.key } }
     val labs by lazy {
         val ids=Overview.groups.getValue(Overview.FAT)+Overview.groups.getValue(Overview.VIT)
-        rows.filter { it.type in ids && it.at.toLocalDate()>=from(Overview.VIT) }.map { Overview.lab(it,state.config,ldl) }.groupBy { it.key }+liver.series
+        rows.filter { it.type in ids && it.at.toLocalDate()>=from(Overview.VIT) }.map { Overview.lab(it,state.config,ldl) }.groupBy { it.key }+liver.series+mapOf(Overview.LPA to lpa.filter { it.key==lpa.lastOrNull()?.key })
     }
     val nights by lazy {
         val windows=Sleep.index(state.entries)

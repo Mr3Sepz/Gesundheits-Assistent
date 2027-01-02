@@ -20,6 +20,19 @@ import org.junit.Test
 class ChartGestureTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun toggleGroup() {
+        val state=androidx.compose.runtime.mutableStateOf(Config())
+        rule.setContent { AppTheme(state.value) {
+            FoldPanel("Blutdruck",state.value,save={ f -> state.value=f(state.value) }) {
+                androidx.compose.material3.Text("Inhalt")
+            }
+        } }
+        rule.onNodeWithText("Inhalt").assertExists()
+        rule.onNodeWithText("Blutdruck").performClick()
+        rule.onNodeWithText("Inhalt").assertDoesNotExist()
+        rule.onNodeWithText("Blutdruck").performClick()
+        rule.onNodeWithText("Inhalt").assertExists()
+    }
     @Test fun profileGate() {
         val cfg=Config(person=Person(male=false))
         rule.setContent { AppTheme(cfg) {

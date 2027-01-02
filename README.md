@@ -212,10 +212,19 @@ Grundlagen sind [Bedogni et al. zum FLI](https://pmc.ncbi.nlm.nih.gov/articles/P
 
 ### Hinweise zur GGT-Simulation
 
-Jeder dokumentierte Alkoholtag von Mittag bis Mittag trägt A / (Km + A) bei. Nach t Tagen beträgt das Gewicht 2 hoch (−t/26). Das Modell zählt jeweils höchstens 90 Tage. Null ist ein dokumentierter alkoholfreier Tag. Ein fehlender Tag liefert keinen bekannten Beitrag und zählt nicht zum Mittel. Die Kurve beginnt ohne Vorgeschichte. Nach 90 Tagen fallen die ältesten Beiträge aus dem Fenster. Die Prozentänderung bezieht sich auf die Summe der modellierten Beiträge.
+Jeder dokumentierte Alkoholtag von Mittag bis Mittag trägt A / (Km + A) bei. Nach t Tagen beträgt das Gewicht 2 hoch (−t/26). Das Modell zählt jeweils höchstens 90 Tage. Null ist ein dokumentierter alkoholfreier Tag. Tage ohne Eingabe zählen in der Simulation einschließlich Mittelwert als 0 g. Die Kurve beginnt ohne Vorgeschichte. Nach 90 Tagen fallen die ältesten Beiträge aus dem Fenster. Die Prozentänderung bezieht sich auf die Summe der modellierten Beiträge.
 
 Km = 30 g ist ein frei gewähltes, editierbares Rechenbeispiel. Aus [Stranges et al., Tabelle 5](https://pubmed.ncbi.nlm.nih.gov/15201638/) lassen sich weder diese Sättigungsfunktion noch Km ableiten. Die Gruppenunterschiede unter Männern waren Anlass für das Experiment. Die 26 Tage aus [Orrego et al.](https://pubmed.ncbi.nlm.nih.gov/2859812/) wurden nach Abstinenz beobachtet. Ihre Anwendung auf einzelne Tage ist eine Annahme. Das Modell kann hohe Einzelmengen rechnerisch begünstigen und erfasst deren Risiken nicht. Siehe auch [Studie zu episodischem Konsum](https://pubmed.ncbi.nlm.nih.gov/30890357/).
 
-Für die hypothetische U/l-Anzeige wird der letzte datierte Befund als fiktiver Startwert übernommen. Der editierbare Grundwert ist zunächst die Mitte der gespeicherten Laborgrenzen, sofern diese unter dem letzten Messwert liegt. Nur mit vollständiger Historie, positivem Ausgangsbeitrag und geeignetem Grundwert wird die Differenz zwischen Start- und Grundwert proportional zur Modellbelastung fortgeschrieben. Ein alter Befund ist keine aktuelle Messung. Die Methode ist nicht medizinisch validiert. Eine reale GGT lässt sich damit nicht vorhersagen.
+Für die hypothetische U/l-Anzeige wird der letzte datierte Befund als fiktiver Startwert übernommen. Der editierbare Grundwert ist zunächst die Mitte der gespeicherten Laborgrenzen, sofern diese unter dem letzten Messwert liegt. Nur mit positivem Ausgangsbeitrag und geeignetem Grundwert wird die Differenz zwischen Start- und Grundwert proportional zur Modellbelastung fortgeschrieben. Ein alter Befund ist keine aktuelle Messung. Die Methode ist nicht medizinisch validiert. Eine reale GGT lässt sich damit nicht vorhersagen.
 
 Die gemeinsame Übersicht liegt in core/Overview.kt und ui/OverviewUi.kt. OverviewStyle definiert Schrift, Farben und Maße. Die Einstellungen folded, hiddenCards und liverCards sind optional. Der Gesamtexport arbeitet unabhängig von eingeblendeten Karten. Die Statistik verwendet bei B12 nur direkt gemessene Werte.
+
+## Gesundheits-Assistent 1.15.1
+
+- Die Themen in der Übersicht lassen sich wieder ein- und ausklappen.
+- Im experimentellen GGT-Rechner zählen fehlende Tage und leere Planfelder als 0 g. Ein Hinweis zeigt die Zahl der Lücken. Das Tagebuch bleibt unverändert.
+- Lp(a) hat eine gemeinsame Zeile in der Einheit des jüngsten Befundes. Der Gesamtbericht vergleicht nur gleichartige Messungen. Eine pauschale Umrechnung ist laut [EAS](https://doi.org/10.1093/eurheartj/ehac361) unzuverlässig.
+- Aus HoloTC geschätztes Gesamt-B12 erhält die Farbskala für Gesamt-B12 und ein ≈. Die Statistik zählt nur Messungen.
+- Der Gesamtbericht nutzt die detaillierten Blutdruck- und Sauerstoffseiten, ergänzt die Einordnung der Leberwerte und zeichnet farbige Bereiche und Grenzlinien für Laborwerte mit Referenz oder Ziel.
+- Offline-Betrieb, Datenbank, Sicherungsformat und Signaturschlüssel bleiben erhalten.

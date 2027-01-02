@@ -31,7 +31,13 @@ internal object PressurePdf:PdfLayout() {
         return PdfLink.annotate(out.toByteArray(),links)
     }
 
-    private fun Canvas.results(r:PressureReport,compare:Comparison,compact:Boolean) {
+    fun overviewPage(canvas:Canvas,r:PressureReport,keys:Set<String>,details:Boolean,links:MutableList<PdfLink>) {
+        with(canvas) {
+            if(details) explain(r,links,keys) else results(r,Comparison(),false,keys)
+        }
+    }
+
+    private fun Canvas.results(r:PressureReport,compare:Comparison,compact:Boolean,keys:Set<String> = Overview.names.keys) {
         val dates=r.dates
         val slots=dates.mapIndexed { i,d -> if(compact) i else (d.toEpochDay()-dates.first().toEpochDay()).toInt() }
         val count=slots.last()+1
@@ -98,6 +104,7 @@ internal object PressurePdf:PdfLayout() {
         at+=7
         val panels=at
         for(i in 0..2) {
+            if(night && listOf("DS","DD","NIGHT")[i] !in keys) continue
             val left=34f+i*177
             drawRoundRect(left,at,left+169,at+107,5f,5f,pen(8f,0xfff3f6f7.toInt()))
             text(if(i==2) "Ampel · Zeitraum" else (if(night) "Dipping " else "")+(if(i==0) "systolisch" else "diastolisch")+(if(night) " (%)" else ""),left+7,at+14,9f,ink,true)
@@ -109,7 +116,7 @@ internal object PressurePdf:PdfLayout() {
                     drawCircle(left+11,y0-3,4f,pen(8f,colors[if(!night && j==2) 3 else j]))
                     text(name,left+20,y0,8.5f,ink,j==r.grade)
                 }
-                val detail=if(!night) fmt(r.avg.sys,1)+" / "+fmt(r.avg.dia,1)+" mmHg" else if(r.pairs.isEmpty()) "Keine vollständigen Paare" else
+                val detail=if(night && "DS" !in keys) r.classification else if(!night) fmt(r.avg.sys,1)+" / "+fmt(r.avg.dia,1)+" mmHg" else if(r.pairs.isEmpty()) "Keine vollständigen Paare" else
                     fmt(r.pairs.map { it.first.v1!! }.average(),1)+" mmHg · "+fmt(r.pairs.map { it.second }.average(),1)+" % syst."
                 text(detail,left+8,at+98,8.6f,teal,true)
             } else if(night) {
@@ -151,8 +158,8 @@ internal object PressurePdf:PdfLayout() {
         }
         stats("Systolisch (mmHg)",sys);stats("Diastolisch (mmHg)",dia);stats("Puls (/min)",p.filterNotNull())
         if(night) {
-            stats("Dipping systolisch (%)",r.pairs.map {it.second})
-            stats("Dipping diastolisch (%)",r.pairs.map {it.third})
+            if("DS" in keys) stats("Dipping systolisch (%)",r.pairs.map {it.second})
+            if("DD" in keys) stats("Dipping diastolisch (%)",r.pairs.map {it.third})
         }
         table(at+8,rows,18f,150f)
         at+=rows.size*18+23
@@ -162,7 +169,7 @@ internal object PressurePdf:PdfLayout() {
         if(r.rows.any { it.attrs["full"]=="0" }) text("Einzelne Mittelwerte beruhen auf wenigen Messungen und sind eingeschränkt aussagekräftig.",34f,at+27,8.6f,muted)
     }
 
-    private fun Canvas.explain(r:PressureReport,links:MutableList<PdfLink>) {
+    private fun Canvas.explain(r:PressureReport,links:MutableList<PdfLink>,keys:Set<String> = Overview.names.keys) {
         val night=r.id==T.PRESS_NIGHT
         val day=r.id==T.PRESS_DAY
         val y=paragraph(r.info,94f,9.5f)
@@ -175,8 +182,10 @@ internal object PressurePdf:PdfLayout() {
         }
         var a=top+66
         if(night) {
+            if(Overview.dippers.any { it in keys }) {
             text("Dipping im Zeitraum",34f,a,12f,teal,true)
             fun frequency(i:Int,sys:Boolean):String {
+                if((if(sys) "DS" else "DD") !in keys) return "–"
                 val n=r.pairs.count { dipGroup(if(sys) it.second else it.third)==i }
                 return if(r.pairs.isEmpty()) "–" else "$n ("+fmt(100.0*n/r.pairs.size,1)+" %)"
             }
@@ -193,9 +202,12 @@ internal object PressurePdf:PdfLayout() {
                 listOf(dipNames[3],"+41 %","+49 %","+54 %","+56 %")),18f)
             text("* Statistisch nicht eindeutig. Die Spalten sind getrennte Vergleiche.",34f,a+103,9f)
             a+=126
+            }
+            if("NIGHT" in keys) {
             text("Ampel · systolisches Schlafmittel und Dipping",34f,a,12f,teal,true)
             table(a+8,listOf(listOf("Gruppe","Nacht (mmHg)","Dipping","Gesamtsterberate"))+nightGroups,18f,96f,highlight=r.grade?.plus(1) ?: -1)
             paragraph("Tabelle 5 schließt genau 10 % in die geringere Absenkung ein. Die App mittelt für diese Orientierung nur vollständige Paare, jeweils getrennt für Schlafdruck und Dipping. Die Studie verwendete eine Langzeitmessung. Gruppenunterschiede sind keine persönliche Prognose.",a+112,9.4f)
+            }
         } else {
             text(if(day) "Höherer Tagesblutdruck" else "Tagesblutdruck mit und ohne Berücksichtigung der Nacht",34f,a,12f,teal,true)
             a=paragraph("Yang et al. untersuchten 11.135 Erwachsene im Median 13,8 Jahre lang. Die Angaben sind relative Unterschiede zwischen Gruppen. Sie lassen sich nicht addieren und sagen das persönliche Risiko nicht voraus. In Europa galt 10 bis 20 Uhr als Tageszeit. Die App folgt der hinterlegten Schlafzeit.",a+16,9.5f)+10

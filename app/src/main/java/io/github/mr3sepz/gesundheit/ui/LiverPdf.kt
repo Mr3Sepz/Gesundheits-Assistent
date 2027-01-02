@@ -43,6 +43,7 @@ internal object LiverPdf:PdfLayout() {
             var last=bottom+12
             for(v in limits) {
                 val yy=y(v)
+                stroke.color=if(v in levels) color(bands[levels.indexOf(v)+1]) else muted
                 drawLine(58f,yy,514f,yy,stroke)
                 if(last-yy>=9) {
                     text(fmtShort(v),54f,yy+3,8f,muted,align=Paint.Align.RIGHT)
@@ -110,9 +111,13 @@ internal object LiverPdf:PdfLayout() {
         table(y+9,rows,min(21f,(752f-y)/rows.size),126f,setOf(2))
         paragraph("Referenz der jeweils letzten Messung bzw. Orientierungslinien der Indizes. Jede Zeile verwendet die verfügbaren Werte im Zeitraum. Fehlende Angaben zählen nicht als null.",770f,8f)
     }
-    private fun Canvas.details(r:LiverReport,links:MutableList<PdfLink>) {
+    fun overviewDetails(c:Canvas,r:LiverReport,keys:Set<String>,links:MutableList<PdfLink>) {
+        with(c) { details(r,links,keys) }
+    }
+    private fun Canvas.details(r:LiverReport,links:MutableList<PdfLink>,keys:Set<String> = Liver.names.keys) {
         var y=100f
         LiverInfo.topics.forEachIndexed { i,title ->
+            if(i==0 && keys.none { it in Liver.labs } || i>0 && listOf("DR","FLI","R")[i-1] !in keys) return@forEachIndexed
             text(title,38f,y,12f,teal,true)
             y=paragraph(LiverInfo.explanation[i],y+15,9.5f)+2
             y=paragraph(LiverInfo.examples[i],y,8.7f,true)
@@ -122,6 +127,7 @@ internal object LiverPdf:PdfLayout() {
             links.add(PdfLink(38f,y,p.measureText(name),url))
             y+=22
         }
+        if("FLI" in keys) {
         text("Verwendete Werte und Berechnung",38f,y,12f,ink,true)
         y=paragraph(LiverInfo.method,y+15,9f)
         y=paragraph(LiverInfo.formula,y+3,9f)
@@ -130,7 +136,8 @@ internal object LiverPdf:PdfLayout() {
             y=paragraph("FLI ${f.shown} am ${f.day.format(Exporter.d)} · "+f.inputs.joinToString("  /  "),y+5,9f)
         }
         r.data.issue()?.let { y=paragraph(it,y+3,9f) }
-        for(k in listOf("DR","R")) r.data.latest(k)?.let {
+        }
+        for(k in listOf("DR","R")) if(k in keys) r.data.latest(k)?.let {
             y=paragraph("${Liver.names[k]} ${it.shown} am ${it.day.format(Exporter.d)} · ${it.meaning}",y+4,9f)
         }
     }

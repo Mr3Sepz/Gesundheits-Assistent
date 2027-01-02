@@ -28,9 +28,22 @@ class OverviewTest {
         assertEquals(65.0,m.estimate(m.base,.5,.25)!!,.0001)
         assertNull(m.estimate(95.0,.5,.25))
         assertNull(m.estimate(35.0,0.0,.25))
-        assertNull(GgtModel.create(s.copy(entries=rows.drop(2)),now)!!.estimate(35.0,.5,.25))
+        val partial=GgtModel.create(s.copy(entries=listOf(rows.first(),lab)),now)!!
+        assertEquals(30.0/90,partial.mean,.00001)
+        assertEquals(65.0,partial.estimate(35.0,.5,.25)!!,.0001)
+        assertEquals(a,partial.series(List(7){0.0},30.0))
         assertEquals(today,GgtModel.create(s,now.withHour(11))!!.start)
         assertNull(GgtModel.create(s.copy(entries=listOf(lab.copy(v1=31.0))),now)!!.base)
+    }
+    @Test fun oneLpa() {
+        val recent=Entry(type=T.LPA_NMOL,at=now,v1=86.0)
+        val old=Entry(type=T.LPA_MG,at=now.minusDays(2),v1=26.0)
+        val data=OverviewData(AppState(entries=listOf(recent,old)),today,null)
+        assertEquals(T.LPA_MG,data.otherLpa.single().key)
+        val latest=data.labs.getValue(Overview.LPA).single()
+        assertEquals(T.LPA_NMOL,latest.key)
+        assertEquals(LiverTone.YELLOW,latest.tone)
+        assertEquals(125.0,Overview.strip(latest)!!.cuts[2],.001)
     }
     @Test fun rangeAndB12() {
         val c=Config(units=mapOf(T.VIT_B12 to 1),folded=setOf(Overview.VIT),hiddenCards=setOf(T.TC))
@@ -40,6 +53,9 @@ class OverviewTest {
             val d=OverviewData(AppState(config=c,entries=entries.toList()),today,null)
             return Overview.vitaminLatest(k,d.labs,c)
         }
+        val estimated=last(T.VIT_B12,active)!!
+        assertNotNull(Overview.strip(estimated))
+        assertEquals(LiverTone.RED,estimated.tone)
         assertEquals(176.0,last(T.VIT_B12,active,total.copy(at=now.minusDays(1)))!!.value,.0001)
         assertEquals(369.0,last(T.VIT_B12,active,total)!!.value,.0001)
         assertNull(last(T.HOLO_TC,total,active.copy(at=now.minusDays(1))))

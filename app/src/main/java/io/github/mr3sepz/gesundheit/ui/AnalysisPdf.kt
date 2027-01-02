@@ -260,7 +260,11 @@ internal object AnalysisPdf:PdfLayout() {
                 if(b.low!=null || b.high!=null) {
                     val a=if(i==0) l else x((c.bands[i-1].at.sec()+b.at.sec())/2)
                     val d=if(i==c.bands.lastIndex) r else x((b.at.sec()+c.bands[i+1].at.sec())/2)
-                    g.drawRect(a,b.high?.let { y(it) } ?: top,d,b.low?.let { y(it) } ?: bottom,chartPen(color=Color.argb(40,40,170,80)))
+                    val hi=b.high?.let { y(it) } ?: top
+                    val lo=b.low?.let { y(it) } ?: bottom
+                    g.drawRect(a,hi,d,lo,chartPen(color=Color.argb(40,40,170,80)))
+                    b.high?.let { stroke(a,hi,d,hi,green,true) }
+                    b.low?.let { stroke(a,lo,d,lo,green,true) }
                 }
             }
             c.refs.forEach { stroke(l,y(it.value),r,y(it.value),it.color.toArgb(),true,.9f) }

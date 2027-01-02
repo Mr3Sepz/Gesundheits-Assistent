@@ -89,13 +89,19 @@ internal object OxygenPdf:PdfLayout() {
         val n=(seconds/(if(minutes) 60 else 1)).roundToInt()
         return "${n/60}:${(n%60).toString().padStart(2,'0')}"
     }
-    private fun Canvas.summary(rows:List<NightResult>,compact:Boolean,alcohol:Map<LocalDate,Double>?,measured:Int,more:Boolean) {
+    fun overviewPage(c:Canvas,rows:List<NightResult>,scales:List<OxygenScale>,details:Boolean,links:MutableList<PdfLink>) {
+        with(c) {
+            if(details) explain(links,scales)
+            else summary(rows,false,null,rows.size,false,scales)
+        }
+    }
+    private fun Canvas.summary(rows:List<NightResult>,compact:Boolean,alcohol:Map<LocalDate,Double>?,measured:Int,more:Boolean,scales:List<OxygenScale> = OxygenScale.entries) {
         val n=rows.size
         val slots=if(compact) n.toLong() else ChronoUnit.DAYS.between(rows.first().day,rows.last().day)+1
-        val long=slots>30
+        val long=slots>30 || scales.size<3
         val stats=rows.mapNotNull { it.stats }
         text("$measured Nächte   ·   Gültige Messzeit "+(if(stats.isEmpty()) "–" else clock(stats.sumOf { it.seconds.toDouble() },true)+" h:min")+"   ·   WearO2 alle 4 s",34f,98f,11f,teal,true)
-        OxygenScale.entries.forEachIndexed { i,m ->
+        scales.forEachIndexed { i,m ->
             if(long) {
                 if(alcohol==null && !more) graph(rows,m,34f,121f+109*i,526f,70f,slots,compact)
                 else graph(rows,m,34f,119f+(if(more) 76 else 85)*i,526f,if(more) 44f else 52f,slots,compact)
@@ -124,17 +130,18 @@ internal object OxygenPdf:PdfLayout() {
             val out=if(a.isEmpty()) List(4) { "–" } else listOf(a.average(),(a[a.size/2]+a[(a.size-1)/2])/2,a.first(),a.last()).map(format)
             line(i,listOf(label,a.size.toString())+out)
         }
-        row(1,"HBₒₓᵢ (%·min/h)",rows.mapNotNull { it.hb }) { fmt(it,1) }
-        row(2,"ODI3 (/h)",stats.map { it.odi }) { fmt(it,1) }
-        row(3,"T90 (%)",stats.map { it.t90 }) { fmt(it,3) }
-        row(4,"T90 (min:s)",stats.map { it.low.toDouble() }) { clock(it) }
-        row(5,"Niedrigste SpO₂ (%)",stats.map { it.minimum.toDouble() }) { fmtShort(it) }
-        row(6,"Messdauer (h:min)",stats.map { it.seconds.toDouble() }) { clock(it,true) }
+        var lineNumber=0
+        if(OxygenScale.HB in scales) row(++lineNumber,"HBₒₓᵢ (%·min/h)",rows.mapNotNull { it.hb }) { fmt(it,1) }
+        if(OxygenScale.ODI in scales) row(++lineNumber,"ODI3 (/h)",stats.map { it.odi }) { fmt(it,1) }
+        if(OxygenScale.T90 in scales) row(++lineNumber,"T90 (%)",stats.map { it.t90 }) { fmt(it,3) }
+        if(OxygenScale.T90 in scales) row(++lineNumber,"T90 (min:s)",stats.map { it.low.toDouble() }) { clock(it) }
+        row(++lineNumber,"Niedrigste SpO₂ (%)",stats.map { it.minimum.toDouble() }) { fmtShort(it) }
+        row(++lineNumber,"Messdauer (h:min)",stats.map { it.seconds.toDouble() }) { clock(it,true) }
         paragraph("Jede Nacht zählt gleich viel. Der Median liegt in der Mitte der sortierten Werte. Fehlende Werte werden ausgelassen. Für neue Kennzahlen nach älterem Import oder geänderten Schlafzeiten ist ein erneuter CSV-Import nötig.",origin+236,9.5f)
         paragraph("Die Schlafzeiten stammen aus dem Tagebuch oder sind geschätzt. Wachphasen und Messpausen können das Ergebnis beeinflussen. Die App stellt keine Diagnose.",origin+284,9.5f)
     }
 
-    private fun Canvas.explain(links:MutableList<PdfLink>) {
+    private fun Canvas.explain(links:MutableList<PdfLink>,scales:List<OxygenScale> = OxygenScale.entries) {
         var y=paragraph(OxygenInfo.warning,93f,10f)+9f
         fun source(i:Int,x:Float,at:Float) {
             val (name,url)=OxygenInfo.links[i]
@@ -143,7 +150,8 @@ internal object OxygenPdf:PdfLayout() {
             links.add(PdfLink(x,at,p.measureText(name),url))
         }
         val titles=listOf("Wie tief und wie lange sinkt die Sättigung?","Wie oft sinkt die Sättigung um mindestens 3 Punkte?","Wie lange liegt die Sättigung unter 90 %?")
-        OxygenScale.entries.forEachIndexed { i,m ->
+        scales.forEach { m ->
+            val i=m.ordinal
             text(m.title+"   ·   "+titles[i],38f,y,12f,ink,true)
             m.labels.forEachIndexed { j,label ->
                 val x=38f+j*131f
@@ -158,8 +166,10 @@ internal object OxygenPdf:PdfLayout() {
         }
         text("So rechnet die App",38f,y,12f,teal,true)
         y+=16
-        OxygenInfo.method.forEach { y=paragraph(it,y,8.8f)+3 }
-        source(3,38f,y); source(4,200f,y); source(5,395f,y)
+        OxygenInfo.method.filterIndexed { i,_ -> i==0 || OxygenScale.entries[i-1] in scales }.forEach { y=paragraph(it,y,8.8f)+3 }
+        if(OxygenScale.ODI in scales) source(3,38f,y)
+        source(4,200f,y)
+        if(OxygenScale.HB in scales) source(5,395f,y)
     }
     fun render(rows:List<NightResult>,from:LocalDate,to:LocalDate,compact:Boolean,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison()):ByteArray {
         require(rows.isNotEmpty())

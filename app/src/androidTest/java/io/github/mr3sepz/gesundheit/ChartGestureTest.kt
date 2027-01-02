@@ -47,6 +47,8 @@ class ChartGestureTest {
         } }
         rule.onNodeWithText("GGT-Prognose",substring=true).performClick()
         rule.onNodeWithText("Kein GGT-Befund").assertExists()
+        rule.onNodeWithText("Alkohol · g/Tag").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Planbeginn bis Tag 7 · Modellpunkte").performScrollTo().assertIsDisplayed()
         rule.onNodeWithContentDescription("GGT-Modell erklären").performClick()
         rule.onNodeWithText("Stranges et al. 2004",substring=true).assertExists()
     }

@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.*
 import java.time.format.DateTimeFormatter
@@ -69,41 +70,8 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
             val initial=curves[0][0]
             val colors=listOf(Color.Gray,Color(0xffef9837),Color(0xff419c75))
             val labels=listOf("Täglich bisheriger Ø","Dein Plan","Ohne Alkohol")
-            val max=curves.flatten().max().coerceAtLeast(.0001)
-            val history=remember(m,k) { (1..90).map { GgtModel.load(m.history.take(it),k) } }
-            val gridColor=MaterialTheme.colorScheme.outlineVariant
-            val blue=Color(0xff508fce)
-            val hmax=maxOf(max,history.max())
-            val bars=m.history+amounts
-            val peak=(bars.filterNotNull().maxOrNull() ?: 0.0).coerceAtLeast(.1)
-            Text("90 Tage Rückblick und dein Plan")
-            Canvas(Modifier.fillMaxWidth().height(132.dp)) {
-                val dx=size.width/97
-                val level=size.height*.61f
-                drawLine(gridColor,Offset(0f,level),Offset(size.width,level))
-                drawLine(gridColor,Offset(90*dx,0f),Offset(90*dx,size.height))
-                val values=history+curves[1].drop(1)
-                fun pos(i:Int)=Offset((i+.5f)*dx,level*(1-values[i]/hmax).toFloat())
-                bars.forEachIndexed { i,a ->
-                    val col=if(i<90) blue else colors[1]
-                    if(i>0) drawLine(col,pos(i-1),pos(i),1.6.dp.toPx())
-                    val height=if(a==null) 4.dp.toPx() else maxOf(1f,(a/peak*size.height*.32).toFloat())
-                    drawRect(if(a==null) Color.Gray else col,Offset(i*dx,size.height-height),Size(.88f*dx,height))
-                }
-            }
-            Small("Linie oben · Modellpunkte ab 0 am Anfang des Fensters. Frühere Beiträge fehlen. Balken unten · g/Tag, blau erfasst, grau als 0 g angenommen, orange geplant.")
-            Text("Modellbelastung · Start bis Tag 7")
-            val grid=MaterialTheme.colorScheme.outlineVariant
-            Canvas(Modifier.fillMaxWidth().height(116.dp)) {
-                for(i in 0..7) {
-                    val x=i*size.width/7
-                    drawLine(grid,Offset(x,0f),Offset(x,size.height))
-                }
-                curves.forEachIndexed { j,values ->
-                    fun pt(i:Int)=Offset(i*size.width/7,size.height*(1-values[i]/max).toFloat())
-                    for(i in 1..7) drawLine(colors[j],pt(i-1),pt(i),2.dp.toPx(),pathEffect=if(j==0) PathEffect.dashPathEffect(floatArrayOf(9f,6f)) else null)
-                }
-            }
+            val history=remember(m,k) { (0..90).map { GgtModel.load(m.history.take(it),k) } }
+            GgtPlots(history,curves,m.history+amounts,colors,"Modellpunkte")
             for(i in listOf(1,2,0)) {
                 val last=curves[i].last()
                 val approx=m.estimate(b,initial,last)
@@ -135,4 +103,89 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
 internal fun SourceButton(label:String,url:String) {
     val handler=LocalUriHandler.current
     TextButton({runCatching { handler.openUri(url) }}) { Text(label) }
+}
+
+/** Eine gemeinsame linke Kante hält Tagesbalken und Verlauf übereinander. */
+@Composable
+private fun GgtChart(
+    values:List<Double>,height:Dp,zero:Boolean=false,
+    plot:androidx.compose.ui.graphics.drawscope.DrawScope.((Double)->Float)->Unit
+) {
+    val grid=MaterialTheme.colorScheme.outlineVariant
+    val ink=MaterialTheme.colorScheme.onSurfaceVariant
+    val bottom=if(zero) 0.0 else kotlin.math.floor(values.min()).coerceAtLeast(0.0)
+    val top=maxOf(bottom+1.0,kotlin.math.ceil(values.max()))
+    val count=if(zero) 2 else 4
+    val ticks=(0..count).map { top-(top-bottom)*it/count }
+    val precision=when {
+        ticks.all { it%1.0==0.0 } -> 0
+        ticks.all { (it*10)%1.0==0.0 } -> 1
+        else -> 2
+    }
+    Canvas(Modifier.fillMaxWidth().height(height).padding(vertical=10.dp)) {
+        val pen=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color=ink.toArgb()
+            textAlign=android.graphics.Paint.Align.RIGHT
+            textSize=11.sp.toPx()
+        }
+        val left=47.dp.toPx()
+        val labels=ticks.map { fmt(it,precision) }
+        val available=left-6.dp.toPx()
+        pen.textSize*=minOf(1f,available/labels.maxOf { pen.measureText(it) })
+        val h=size.height
+        fun y(value:Double)=h*((top-value)/(top-bottom)).toFloat()
+        ticks.forEachIndexed { i,tick ->
+            val at=y(tick)
+            drawLine(grid,Offset(left,at),Offset(size.width,at))
+            drawContext.canvas.nativeCanvas.drawText(labels[i],available,at-(pen.ascent()+pen.descent())/2,pen)
+        }
+        drawLine(grid,Offset(left,0f),Offset(left,h))
+        inset(left,0f,0f,0f) { plot(::y) }
+    }
+}
+
+@Composable
+private fun GgtPlots(
+    history:List<Double>,curves:List<List<Double>>,bars:List<Double?>,
+    colors:List<Color>,unit:String
+) {
+    val grid=MaterialTheme.colorScheme.outlineVariant
+    val blue=Color(0xff508fce)
+    val past=bars.size-7
+    val values=history+curves[1].drop(1)
+    val first=past+1-history.size
+    Text("90 Tage Rückblick und dein Plan")
+    Small("Verlauf · $unit")
+    GgtChart(values,137.dp) { y ->
+        val dx=size.width/bars.size
+        fun point(i:Int)=Offset((first+i)*dx,y(values[i]))
+        drawLine(grid,Offset(past*dx,0f),Offset(past*dx,size.height))
+        for(i in 1 until values.size) {
+            drawLine(if(i<history.size) blue else colors[1],point(i-1),point(i),1.8.dp.toPx())
+        }
+        drawCircle(blue,3.dp.toPx(),point(0))
+    }
+    Small("Alkohol · g/Tag")
+    GgtChart(bars.map { it ?: 0.0 },86.dp,true) { y ->
+        val dx=size.width/bars.size
+        drawLine(grid,Offset(past*dx,0f),Offset(past*dx,size.height))
+        bars.forEachIndexed { i,a ->
+            val col=if(i<past) blue else colors[1]
+            val h=if(a==null) 2.dp.toPx() else maxOf(1f,size.height-y(a))
+            drawRect(if(a==null) Color.Gray else col,Offset(i*dx,size.height-h),Size(.88f*dx,h))
+        }
+    }
+    Small("Blau · Rückblick   Orange · Plan\nGraue Markierung · kein Eintrag, als 0 g gerechnet")
+    Text("Planbeginn bis Tag 7 · $unit")
+    GgtChart(curves.flatten(),136.dp) { y ->
+        for(i in 0..7) {
+            val x=i*size.width/7
+            drawLine(grid,Offset(x,0f),Offset(x,size.height))
+        }
+        for(j in listOf(2,1,0)) {
+            fun pt(i:Int)=Offset(i*size.width/7,y(curves[j][i]))
+            for(i in 1..7) drawLine(colors[j],pt(i-1),pt(i),if(j==0) 1.4.dp.toPx() else 2.dp.toPx(),
+                pathEffect=if(j==0) PathEffect.dashPathEffect(floatArrayOf(9f,6f)) else null)
+        }
+    }
 }

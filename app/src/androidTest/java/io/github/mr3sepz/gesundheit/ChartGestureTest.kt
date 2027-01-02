@@ -23,13 +23,12 @@ class ChartGestureTest {
     @Test fun liverCards() {
         val at=LocalDateTime.of(2040,4,1,7,0)
         val rows=listOf("AST","ALT").map { Entry(type=it,at=at,v1=24.0,attrs=mapOf("ref" to LabRange("Labor",high=40.0).encode())) }
-        val state=io.github.mr3sepz.gesundheit.data.AppState(entries=rows,config=Config(liverCards=setOf("DR")))
+        val state=io.github.mr3sepz.gesundheit.data.AppState(entries=rows,config=Config(liverCards=setOf("DR"),folded=Overview.groups.keys-Overview.LIVER))
         rule.setContent { AppTheme(state.config) {
-            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { LiverHome(state,at) }
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { OverviewHome(state,at,null) }
         } }
-        rule.onNodeWithText("De-Ritis-Quotient").assertExists()
+        rule.onNodeWithText("De-Ritis-Quot.").assertExists()
         rule.onNodeWithText("ALT (GPT)").assertDoesNotExist()
-        rule.onNodeWithText("Beide Enzyme im Referenzbereich",substring=true).assertExists()
         rule.onNodeWithContentDescription("De-Ritis-Quotient erklären").performClick()
         rule.onNodeWithText("69 %",substring=true).assertExists()
     }

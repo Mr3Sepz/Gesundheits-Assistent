@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.mr3sepz.gesundheit"
         minSdk = 26
         targetSdk = 35
-        versionCode = 26
-        versionName = "1.14.0"
+        versionCode = 27
+        versionName = "1.15.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

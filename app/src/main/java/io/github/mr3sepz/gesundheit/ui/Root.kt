@@ -103,7 +103,7 @@ private fun Main(s: AppState, nav: Nav) {
             Triple("Anleitung", Icons.AutoMirrored.Filled.HelpOutline, Screen.Help), Triple("Über die App", Icons.Default.Info, Screen.About))
         items.forEach { (t, i, x) -> NavigationDrawerItem({ Text(t) }, false, { scope.launch { drawer.close() }; nav.go(x) }, icon = { Icon(i, null) }, shape = if (LocalLook.current == Look.MATERIAL) CircleShapeOr else MaterialTheme.shapes.small) } } } }) {
         Column(Modifier.fillMaxSize()) {
-            TitleBar(tabs[nav.tab].title, onMenu = { scope.launch { drawer.open() } })
+            TitleBar(tabs[nav.tab].title, onMenu = { scope.launch { drawer.open() } }) { if(nav.tab==0) OverviewExport(s,now.toLocalDate(),risk.range) }
             Box(Modifier.weight(1f)) {
                 when (nav.tab) { 0 -> HomeTab(s, snap, visible.count { it.level > 0 }); 1 -> DiaryTab(s, now); 2 -> AnalyseTab(s, now); else -> MessagesTab(s, msgs, now) }
                 if (nav.tab == 0 || nav.tab == 1) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {

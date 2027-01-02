@@ -14,7 +14,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportTest {
-    private fun verify(bytes:ByteArray,pages:Int=2,inspect:(Bitmap)->Unit={}) {
+    private fun verify(bytes:ByteArray,pages:Int=2,blocks:List<Int> = emptyList(),inspect:(Bitmap)->Unit={}) {
         val path=File.createTempFile("report",".pdf",InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
         try {
             path.writeBytes(bytes)
@@ -26,7 +26,20 @@ class ReportTest {
                     val b=Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888)
                     b.eraseColor(Color.WHITE)
                     page.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                    assertTrue((80..740 step 4).count { y -> (30..565 step 3).any { x -> Color.red(b.getPixel(x,y))<170 } }>20)
+                    fun inkRows(range:IntProgression)=range.count { y -> (30..565 step 2).any { x -> Color.red(b.getPixel(x,y))<170 } }
+                    if(blocks.isEmpty()) assertTrue("Einzelbericht Seite ${i+1}",inkRows(80..740 step 4)>20)
+                    else {
+                        // Sparse exports can have just one lab value. Check each selected block separately.
+                        assertTrue("Kopf Seite ${i+1}",inkRows(20..77)>12)
+                        assertTrue("Fuß Seite ${i+1}",inkRows(802..816)>3)
+                        repeat(blocks[i]) { j ->
+                            val y=98+225*j
+                            assertTrue("Titel Seite ${i+1} Block ${j+1}",inkRows(y-12..y+2)>4)
+                            assertTrue("Auswertung Seite ${i+1} Block ${j+1}",inkRows(y+15..y+145)>10)
+                            assertTrue("Erläuterung Seite ${i+1} Block ${j+1}",inkRows(y+145..y+190)>3)
+                            assertTrue("Quelle Seite ${i+1} Block ${j+1}",inkRows(y+194..y+204)>3)
+                        }
+                    }
                     if(i==0) inspect(b)
                     b.recycle()
                 } }
@@ -39,16 +52,21 @@ class ReportTest {
             WearO2.Sample(d.atStartOfDay().plusSeconds(i*4L),o,null,null,null,null)
         })
         val sleep=Oxygen.attach(n,Sleep.make(d,LocalTime.MIDNIGHT,LocalTime.of(2,0),Sleep.MANUAL))
-        val entries=listOf(n,sleep)+Overview.phases.map { k ->
+        val entries=listOf(n.copy(v2=2.0),sleep)+Overview.phases.map { k ->
             Entry(type=k,at=Pressure.stamp(k,if(k==T.PRESS_DAY) d.minusDays(1) else d),v1=123.0,v2=67.0)
         }+listOf(T.TC,T.VIT_D,"ALT","AST").map { Entry(type=it,at=d.atStartOfDay(),v1=32.0) }
         val s=AppState(entries=entries)
         val full=OverviewPdf.render(OverviewData(s,d,null))!!
-        verify(full,6)
-        assertTrue(full.toString(Charsets.ISO_8859_1).contains("15208167"))
+        verify(full,6,listOf(3,3,1,3,1,3))
+        val links=full.toString(Charsets.ISO_8859_1)
+        assertTrue("Link zur Leberstudie fehlt",links.contains("15208167"))
+        assertEquals("Quellen auf allen sechs Seiten",6,Regex("/Annots ").findAll(links).count())
         val picked=OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf("ODI",T.TC))))!!
-        verify(picked)
-        assertFalse(picked.toString(Charsets.ISO_8859_1).contains("15208167"))
+        verify(picked,2,listOf(1,1))
+        assertFalse("Abgewählte Quelle enthalten",picked.toString(Charsets.ISO_8859_1).contains("15208167"))
+        val one=OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf(T.VIT_D))))!!
+        verify(one,1,listOf(1))
+        assertTrue("Quelle Vitamin D fehlt",one.toString(Charsets.ISO_8859_1).contains("VitaminD-HealthProfessional"))
         assertNull(OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf(T.APOB)))))
     }
     @Test fun liverBothPages() {

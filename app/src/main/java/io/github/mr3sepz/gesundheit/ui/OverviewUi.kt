@@ -184,11 +184,13 @@ private fun WindowRows(d:OverviewData,keys:List<String>,ox:Boolean) {
     var selected by remember { mutableStateOf("") }
     val titles=mapOf(T.PRESS_24H to "24 h",T.PRESS_DAY to "Wach",T.PRESS_NIGHT to "Schlaf","DIP" to "Dipping","NIGHT" to "Nacht")
     val periods=listOf("7 Tage","30 Tage","90 Tage","1 Jahr")
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val columnWidth=((maxWidth-50.dp)/cols.size).coerceIn(if(ox) 68.dp else 48.dp,if(ox) 120.dp else 86.dp)
     Column(Modifier.horizontalScroll(rememberScrollState())) {
         Row(verticalAlignment=Alignment.Bottom) {
-            Text("Letzte",Modifier.width(54.dp),fontSize=11.sp)
+            Text("Letzte",Modifier.width(50.dp),fontSize=11.sp)
             cols.forEach { k ->
-                Column(Modifier.width(if(ox) 79.dp else 54.dp).clickable { selected=k },horizontalAlignment=Alignment.CenterHorizontally) {
+                Column(Modifier.width(columnWidth).clickable { selected=k },horizontalAlignment=Alignment.CenterHorizontally) {
                     Icon(Icons.Default.Info,"${titles[k] ?: k} erklären",Modifier.size(17.dp))
                     Text(titles[k] ?: OxygenScale.valueOf(k).title,fontSize=12.sp)
                     if(ox) Text(OxygenScale.valueOf(k).unit,fontSize=10.sp)
@@ -197,10 +199,10 @@ private fun WindowRows(d:OverviewData,keys:List<String>,ox:Boolean) {
         }
         rows.forEachIndexed { i,row ->
             Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.padding(vertical=4.dp)) {
-                Text(periods[i],Modifier.width(54.dp),fontSize=12.sp)
+                Text(periods[i],Modifier.width(50.dp),fontSize=12.sp)
                 row.forEachIndexed { j,c ->
                     val k=cols[j]
-                    Column(Modifier.width(if(ox) 79.dp else 54.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                    Column(Modifier.width(columnWidth),horizontalAlignment=Alignment.CenterHorizontally) {
                         if(c.x==null && c.y==null) Small("–")
                         else if(k=="NIGHT") {
                             "ABCD".forEachIndexed { n,a ->
@@ -224,6 +226,7 @@ private fun WindowRows(d:OverviewData,keys:List<String>,ox:Boolean) {
                 }
             }
         }
+    }
     }
     Small(if(ox) "Mittel gültiger Nächte je Kennzahl · Studienfarben zur Orientierung" else "Links systolisch, rechts diastolisch · mmHg · Dipping in % · Nachtampel experimentell")
     if(selected in cols) {

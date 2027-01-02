@@ -106,6 +106,11 @@ internal object OverviewPdf:PdfLayout() {
             fun y(v:Double)=top+76f-((v-min)/(max-min)*57).toFloat()
             val paint=pen(8f,Color.LTGRAY).apply { pathEffect=DashPathEffect(floatArrayOf(3f,3f),0f) }
             drawLine(63f,y(min),550f,y(min),paint)
+            drawLine(63f,y(max),63f,y(min),pen(8f,muted))
+            if(first!=end) for(n in 1..3) {
+                val at=63f+487f*n/4
+                drawLine(at,y(max),at,y(min),paint)
+            }
             text(fmtShort(max),59f,y(max)+2,7f,muted,align=Paint.Align.RIGHT)
             text(fmtShort(min),59f,y(min)+2,7f,muted,align=Paint.Align.RIGHT)
             ticks.forEachIndexed { i,v ->

@@ -201,3 +201,21 @@ Die Farben folgen den jeweiligen Referenzgrenzen, die gestrichelten Linien weite
 Die optionale Alkoholspur zeigt Tageswerte oder den Mittelwert der dokumentierten Tage in den 30 Kalendertagen vor dem jeweiligen Labortag. Eingetragene 0 g zählen mit. Fehlende Angaben bleiben offen. Bei zeitlich weit auseinanderliegenden Messungen ist die Aussagekraft des FLI eingeschränkt.
 
 Grundlagen sind [Bedogni et al. zum FLI](https://pmc.ncbi.nlm.nih.gov/articles/PMC1636651/), [Nyblom et al. zum AST/ALT-Verhältnis](https://pubmed.ncbi.nlm.nih.gov/15208167/) sowie die AASLD zu [Leberenzymen](https://www.aasld.org/liver-fellow-network/core-series/back-basics/how-approach-elevated-liver-enzymes) und [medikamentös bedingten Leberschäden](https://pmc.ncbi.nlm.nih.gov/articles/PMC9936988/). Die Farbabstufungen und das Jahresfenster sind Darstellungs- und Zuordnungsregeln der App.
+
+## Gesundheits-Assistent 1.15.0
+
+- In der Übersicht lassen sich die Themen auf- und zuklappen. Die App merkt sich die Auswahl. Unter **Einstellungen → Übersicht · Werte auswählen** kann man die einzelnen Kennzahlen ändern.
+- Blutdruck und Schlafsauerstoff zeigen 7, 30 und 90 Tage sowie ein Jahr. Bei den Laborwerten stehen Datum, Skala und Einordnung nebeneinander. Ein aktueller HoloTC-Befund kann eine gekennzeichnete Schätzung von Gesamt-B12 liefern. Es gibt keine Rückrechnung.
+- Über das PDF-Symbol in der Übersicht lassen sich die fünf Themen und einzelne Werte auswählen. Für Blutdruck und Sauerstoff gibt es je eine eigene Zeitspanne, für die übrigen Themen gemeinsam zunächst zehn Jahre. Leere Themen entfallen. Jedes Thema beginnt auf einer neuen Seite.
+- **Übersicht → Risikorechner → GGT-Prognose** öffnet eine experimentelle Simulation nur für Männer. Bei weiblichem Profil ist der Knopf deaktiviert. Der Infoknopf erklärt die Annahmen und verlinkt die Studien. Der Plan ist vorübergehend. Es werden keine Laborwerte und keine Tagebucheinträge daraus erzeugt.
+- Der bisherige Gesundheitsindex entfällt in der Übersicht und als neues Ziel. Bestehende Ziele bleiben erhalten. Datenbank, ZIP-Format, Signaturschlüssel und Offline-Betrieb bleiben erhalten.
+
+### Hinweise zur GGT-Simulation
+
+Jeder dokumentierte Alkoholtag von Mittag bis Mittag trägt A / (Km + A) bei. Nach t Tagen beträgt das Gewicht 2 hoch (−t/26). Das Modell zählt jeweils höchstens 90 Tage. Null ist ein dokumentierter alkoholfreier Tag. Ein fehlender Tag liefert keinen bekannten Beitrag und zählt nicht zum Mittel. Die Kurve beginnt ohne Vorgeschichte. Nach 90 Tagen fallen die ältesten Beiträge aus dem Fenster. Die Prozentänderung bezieht sich auf die Summe der modellierten Beiträge.
+
+Km = 30 g ist ein frei gewähltes, editierbares Rechenbeispiel. Aus [Stranges et al., Tabelle 5](https://pubmed.ncbi.nlm.nih.gov/15201638/) lassen sich weder diese Sättigungsfunktion noch Km ableiten. Die Gruppenunterschiede unter Männern waren Anlass für das Experiment. Die 26 Tage aus [Orrego et al.](https://pubmed.ncbi.nlm.nih.gov/2859812/) wurden nach Abstinenz beobachtet. Ihre Anwendung auf einzelne Tage ist eine Annahme. Das Modell kann hohe Einzelmengen rechnerisch begünstigen und erfasst deren Risiken nicht. Siehe auch [Studie zu episodischem Konsum](https://pubmed.ncbi.nlm.nih.gov/30890357/).
+
+Für die hypothetische U/l-Anzeige wird der letzte datierte Befund als fiktiver Startwert übernommen. Der editierbare Grundwert ist zunächst die Mitte der gespeicherten Laborgrenzen, sofern diese unter dem letzten Messwert liegt. Nur mit vollständiger Historie, positivem Ausgangsbeitrag und geeignetem Grundwert wird die Differenz zwischen Start- und Grundwert proportional zur Modellbelastung fortgeschrieben. Ein alter Befund ist keine aktuelle Messung. Die Methode ist nicht medizinisch validiert. Eine reale GGT lässt sich damit nicht vorhersagen.
+
+Die gemeinsame Übersicht liegt in core/Overview.kt und ui/OverviewUi.kt. OverviewStyle definiert Schrift, Farben und Maße. Die Einstellungen folded, hiddenCards und liverCards sind optional. Der Gesamtexport arbeitet unabhängig von eingeblendeten Karten. Die Statistik verwendet bei B12 nur direkt gemessene Werte.

@@ -14,13 +14,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReportTest {
-    private fun verify(bytes:ByteArray,inspect:(Bitmap)->Unit={}) {
+    private fun verify(bytes:ByteArray,pages:Int=2,inspect:(Bitmap)->Unit={}) {
         val path=File.createTempFile("report",".pdf",InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
         try {
             path.writeBytes(bytes)
             PdfRenderer(ParcelFileDescriptor.open(path,ParcelFileDescriptor.MODE_READ_ONLY)).use { doc ->
-                assertEquals(2,doc.pageCount)
-                repeat(2) { i -> doc.openPage(i).use { page ->
+                assertEquals(pages,doc.pageCount)
+                repeat(pages) { i -> doc.openPage(i).use { page ->
                     assertEquals(595,page.width)
                     assertEquals(842,page.height)
                     val b=Bitmap.createBitmap(595,842,Bitmap.Config.ARGB_8888)
@@ -32,6 +32,24 @@ class ReportTest {
                 } }
             }
         } finally { path.delete() }
+    }
+    @Test fun completeOverview() {
+        val d=LocalDate.of(2040,5,7)
+        val n=Oxi.night(d,listOf(98,96,92,92,95,98).mapIndexed { i,o ->
+            WearO2.Sample(d.atStartOfDay().plusSeconds(i*4L),o,null,null,null,null)
+        })
+        val sleep=Oxygen.attach(n,Sleep.make(d,LocalTime.MIDNIGHT,LocalTime.of(2,0),Sleep.MANUAL))
+        val entries=listOf(n,sleep)+Overview.phases.map { k ->
+            Entry(type=k,at=Pressure.stamp(k,if(k==T.PRESS_DAY) d.minusDays(1) else d),v1=123.0,v2=67.0)
+        }+listOf(T.TC,T.VIT_D,"ALT","AST").map { Entry(type=it,at=d.atStartOfDay(),v1=32.0) }
+        val s=AppState(entries=entries)
+        val full=OverviewPdf.render(OverviewData(s,d,null))!!
+        verify(full,6)
+        assertTrue(full.toString(Charsets.ISO_8859_1).contains("15208167"))
+        val picked=OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf("ODI",T.TC))))!!
+        verify(picked)
+        assertFalse(picked.toString(Charsets.ISO_8859_1).contains("15208167"))
+        assertNull(OverviewPdf.render(OverviewData(s,d,null,OverviewPlan(setOf(T.APOB)))))
     }
     @Test fun liverBothPages() {
         val start=LocalDate.of(2040,3,1)

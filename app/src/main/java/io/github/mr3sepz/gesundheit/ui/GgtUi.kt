@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.*
+import java.time.format.DateTimeFormatter
 import io.github.mr3sepz.gesundheit.core.*
 import io.github.mr3sepz.gesundheit.data.*
 import java.time.*
@@ -54,7 +55,7 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
         Field("Km (Modellannahme)",km,{km=it},number=true,suffix="g",error=if(k==null) "Positive Zahl erforderlich" else null)
         Text("Plan · 7 Tage ab dem nächsten Mittag")
         plan.forEachIndexed { i,v ->
-            Field(m.start.plusDays(i.toLong()).format(Exporter.d),v.value,{v.value=it},number=true,suffix="g",error=if(parseNumber(v.value)?.let { it in 0.0..1000.0 }!=true) "Ungültige Menge" else null)
+            Field(m.start.plusDays(i.toLong()).format(DateTimeFormatter.ofPattern("EEE, dd.MM.yyyy",java.util.Locale.GERMAN)),v.value,{v.value=it},number=true,suffix="g",error=if(parseNumber(v.value)?.let { it in 0.0..1000.0 }!=true) "Ungültige Menge" else null)
         }
         if(k!=null && amounts.size==7) {
             val total=amounts.sum()
@@ -69,6 +70,28 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
             val colors=listOf(Color.Gray,Color(0xffef9837),Color(0xff419c75))
             val labels=listOf("Täglich bisheriger Ø","Dein Plan","Ohne Alkohol")
             val max=curves.flatten().max().coerceAtLeast(.0001)
+            val history=remember(m,k) { (1..90).map { GgtModel.load(m.history.take(it),k) } }
+            val gridColor=MaterialTheme.colorScheme.outlineVariant
+            val blue=Color(0xff508fce)
+            val hmax=maxOf(max,history.max())
+            val bars=m.history+amounts
+            val peak=(bars.filterNotNull().maxOrNull() ?: 0.0).coerceAtLeast(.1)
+            Text("90 Tage Rückblick und dein Plan")
+            Canvas(Modifier.fillMaxWidth().height(132.dp)) {
+                val dx=size.width/97
+                val level=size.height*.61f
+                drawLine(gridColor,Offset(0f,level),Offset(size.width,level))
+                drawLine(gridColor,Offset(90*dx,0f),Offset(90*dx,size.height))
+                val values=history+curves[1].drop(1)
+                fun pos(i:Int)=Offset((i+.5f)*dx,level*(1-values[i]/hmax).toFloat())
+                bars.forEachIndexed { i,a ->
+                    val col=if(i<90) blue else colors[1]
+                    if(i>0) drawLine(col,pos(i-1),pos(i),1.6.dp.toPx())
+                    val height=if(a==null) 4.dp.toPx() else maxOf(1f,(a/peak*size.height*.32).toFloat())
+                    drawRect(if(a==null) Color.Gray else col,Offset(i*dx,size.height-height),Size(.88f*dx,height))
+                }
+            }
+            Small("Linie oben · Modellpunkte ab 0 am Anfang des Fensters. Frühere Beiträge fehlen. Balken unten · g/Tag, blau erfasst, grau unbekannt, orange geplant.")
             Text("Modellbelastung · Start bis Tag 7")
             val grid=MaterialTheme.colorScheme.outlineVariant
             Canvas(Modifier.fillMaxWidth().height(116.dp)) {

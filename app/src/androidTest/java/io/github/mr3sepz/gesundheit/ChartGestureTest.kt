@@ -20,6 +20,23 @@ import org.junit.Test
 class ChartGestureTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun profileGate() {
+        val cfg=Config(person=Person(male=false))
+        rule.setContent { AppTheme(cfg) {
+            Column { GgtButton(io.github.mr3sepz.gesundheit.data.AppState(config=cfg),LocalDateTime.of(2040,4,1,7,0)) }
+        } }
+        rule.onNodeWithText("GGT-Prognose",substring=true).assertIsNotEnabled()
+    }
+    @Test fun modelDialog() {
+        val cfg=Config(person=Person(male=true))
+        rule.setContent { AppTheme(cfg) {
+            Column { GgtButton(io.github.mr3sepz.gesundheit.data.AppState(config=cfg),LocalDateTime.of(2040,4,1,7,0)) }
+        } }
+        rule.onNodeWithText("GGT-Prognose",substring=true).performClick()
+        rule.onNodeWithText("Kein GGT-Befund").assertExists()
+        rule.onNodeWithContentDescription("GGT-Modell erklären").performClick()
+        rule.onNodeWithText("Stranges et al. 2004",substring=true).assertExists()
+    }
     @Test fun liverCards() {
         val at=LocalDateTime.of(2040,4,1,7,0)
         val rows=listOf("AST","ALT").map { Entry(type=it,at=at,v1=24.0,attrs=mapOf("ref" to LabRange("Labor",high=40.0).encode())) }

@@ -35,7 +35,9 @@ class OverviewTest {
         assertEquals(98,track.size)
         assertEquals(95.0,track.first(),.00001)
         assertEquals(65.0,track[26],.00001)
-        assertEquals(16,recent.simulation(dry,30.0,35.0,3.0)!!.size)
+        val recentTrack=recent.simulation(dry,30.0,35.0,3.0)!!
+        assertEquals(1+9+7,recentTrack.size)
+        assertEquals(35.0+60.0*Math.pow(2.0,-9.0/26),recentTrack.takeLast(8).first(),.00001)
         val plan=m.simulation(listOf(30.0)+dry.drop(1),30.0,35.0,3.0)!!
         assertEquals(track.take(91),plan.take(91))
         assertEquals(1.5,plan[91]-track[91],.00001)

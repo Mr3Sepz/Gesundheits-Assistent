@@ -26,6 +26,10 @@ internal class GgtModel private constructor(val start:LocalDate,val lab:Entry?,v
     val base=ref?.let { if(it.low!=null && it.high!=null) (it.low+it.high)/2 else null }
         ?.takeIf { it>=0 && it<(lab?.v1 ?: 0.0) }
     val windowStart=start.minusDays(history.size.toLong())
+    fun from(day:LocalDate):GgtModel {
+        require(day>=windowStart && day<start)
+        return if(day==windowStart) this else GgtModel(start,lab,history.takeLast((start.toEpochDay()-day.toEpochDay()).toInt()))
+    }
     val anchorDay=lab?.at?.toLocalDate()?.coerceIn(windowStart,start)
     val older=lab?.at?.toLocalDate()?.isBefore(windowStart)==true
     val known=history.filterNotNull()

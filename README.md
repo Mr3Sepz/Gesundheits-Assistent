@@ -212,7 +212,7 @@ Grundlagen sind [Bedogni et al. zum FLI](https://pmc.ncbi.nlm.nih.gov/articles/P
 
 ### Hinweise zur GGT-Simulation
 
-Die Balken zeigen 90 Tage und den Sieben-Tage-Plan. Ein Alkoholtag läuft von Mittag bis Mittag. Tage ohne Eingabe zählen in der Simulation einschließlich Mittelwert als 0 g. Bei fehlenden Modellparametern zeigt die Kurve die gewichteten Beiträge A / (Km + A) der jeweils letzten 90 Tage in Modellpunkten.
+Die Balken zeigen die gewählten 1 bis 90 Tage und den Sieben-Tage-Plan. Ein Alkoholtag läuft von Mittag bis Mittag. Tage ohne Eingabe zählen in der Simulation einschließlich Mittelwert als 0 g. Bei fehlenden Modellparametern zeigt die Kurve die gewichteten Beiträge A / (Km + A) der jeweils letzten 90 Tage in Modellpunkten.
 
 Km = 30 g ist ein frei gewähltes, editierbares Rechenbeispiel. Aus [Stranges et al., Tabelle 5](https://pubmed.ncbi.nlm.nih.gov/15201638/) lassen sich weder diese Sättigungsfunktion noch Km ableiten. Die Gruppenunterschiede unter Männern waren Anlass für das Experiment. Die 26 Tage aus [Orrego et al.](https://pubmed.ncbi.nlm.nih.gov/2859812/) wurden nach Abstinenz beobachtet. Ihre Anwendung auf einzelne Tage ist eine Annahme. Das Modell kann hohe Einzelmengen rechnerisch begünstigen und erfasst deren Risiken nicht. Siehe auch [Studie zu episodischem Konsum](https://pubmed.ncbi.nlm.nih.gov/30890357/).
 
@@ -238,3 +238,10 @@ Die gemeinsame Übersicht liegt in core/Overview.kt und ui/OverviewUi.kt. Overvi
 - Der letzte gemessene GGT-Wert startet die experimentelle Kurve am Messtag. Bei einem älteren Befund zeigt die App die Übernahme am Beginn der 90 Tage als Annahme an.
 - Der Sieben-Tage-Vergleich setzt den Rückblick ohne Sprung fort. Der Infoknopf erklärt die Rechnung, Studien und Unsicherheiten. Ein allgemeingültiger täglicher GGT-Anstieg ist nicht belegt.
 - Modellwerte bleiben außerhalb des Tagebuchs. Datenbank, Sicherungsformat und Signaturschlüssel bleiben erhalten.
+
+## Gesundheits-Assistent 1.15.3
+
+- Im GGT-Rechner lässt sich der Beginn der Rückschau für 1 bis 90 Tage per Kalender wählen. Schnellwahl für 7, 30 und 90 Tage. Beim Öffnen sind 90 Tage eingestellt.
+- Tagesmittel, fehlende Einträge, Diagramme und Vergleich folgen der Auswahl. Der Sieben-Tage-Plan bleibt beim Wechsel erhalten.
+- Ein jüngerer Befund startet die Simulation am Messtag. Ein älterer Befund wird am gewählten Beginn als Annahme gekennzeichnet.
+- Datenbank, Sicherungsformat und Offline-Betrieb bleiben unverändert.

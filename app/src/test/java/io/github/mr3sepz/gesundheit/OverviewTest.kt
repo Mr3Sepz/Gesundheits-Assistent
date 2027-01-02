@@ -61,6 +61,28 @@ class OverviewTest {
         assertEquals(today,GgtModel.create(s,now.withHour(11))!!.start)
         assertNull(GgtModel.create(s.copy(entries=listOf(lab.copy(v1=31.0))),now)!!.base)
     }
+    @Test fun chosenHistory() {
+        val prior=Entry(type=T.ALCOHOL,at=now.minusDays(7),v1=80.0)
+        val full=GgtModel.create(AppState(entries=rows+prior),now)!!
+        val dry=List(7){0.0}
+        for(n in 1..90) {
+            val day=full.start.minusDays(n.toLong())
+            val m=full.from(day)
+            assertEquals(full.start,m.start)
+            assertEquals(day,m.windowStart)
+            assertEquals(n,m.history.size)
+            assertEquals(day,m.anchorDay)
+            assertEquals(n+8,m.corridor(dry,30.0,m.base)!!.middle.size)
+            assertEquals((if(n>=8) 110.0 else 30.0)/n,m.mean,.00001)
+            assertEquals(m.series(dry,30.0).first(),GgtModel.load(m.history,30.0),.00001)
+        }
+        assertTrue(runCatching { full.from(full.start) }.isFailure)
+        assertTrue(runCatching { full.from(full.windowStart.minusDays(1)) }.isFailure)
+        val recent=GgtModel.create(AppState(entries=listOf(lab.copy(at=now.minusDays(4)))),now)!!
+        assertEquals(today.minusDays(4),recent.from(today.minusDays(6)).anchorDay)
+        assertTrue(recent.from(today).older)
+        assertEquals(today,recent.from(today).anchorDay)
+    }
     @Test fun oneLpa() {
         val recent=Entry(type=T.LPA_NMOL,at=now,v1=86.0)
         val old=Entry(type=T.LPA_MG,at=now.minusDays(2),v1=26.0)

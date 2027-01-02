@@ -30,11 +30,14 @@ internal fun GgtButton(state:AppState,now:LocalDateTime) {
 }
 
 @Composable
-private fun GgtDialog(m:GgtModel,close:()->Unit) {
+private fun GgtDialog(full:GgtModel,close:()->Unit) {
+    var from by remember(full) { mutableStateOf(full.windowStart) }
+    val m=remember(full,from) { full.from(from) }
+    val days=m.history.size
     var info by remember { mutableStateOf(false) }
-    var base by remember(m) { mutableStateOf(m.base?.let { fmtShort(it) }.orEmpty()) }
+    var base by remember(full) { mutableStateOf(m.base?.let { fmtShort(it) }.orEmpty()) }
     var km by remember { mutableStateOf("30") }
-    val plan=remember(m) { List(7) { mutableStateOf("0") } }
+    val plan=remember(full) { List(7) { mutableStateOf("0") } }
     val amounts=plan.mapNotNull { parseNumber(it.value.ifBlank { "0" })?.takeIf { a -> a in 0.0..1000.0 } }
     val b=parseNumber(base)?.takeIf { it>=0 && it<=(m.lab?.v1 ?: 0.0) }
     val k=parseNumber(km)?.takeIf { it.isFinite() && it>0 }
@@ -49,9 +52,11 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
         val lab=m.lab
         Text(if(lab==null) "Kein GGT-Befund" else "Letzte Messung · ${fmtShort(lab.v1!!)} U/l am ${lab.at.format(Exporter.d)}")
         m.ref?.let { Small(it.label(MUnit("U/l"))) }
-        Text("${m.known.size}/90 Tage erfasst · ${m.known.count { it==0.0 }} alkoholfrei")
+        GgtStart(full,from) { from=it }
+        Small("Bis ${m.start.minusDays(1).format(Exporter.d)} · $days "+if(days==1) "Tag" else "Tage")
+        Text("${m.known.size}/$days erfasst · ${m.known.count { it==0.0 }} alkoholfrei")
         Small("Ø ${fmt(m.mean,1)} g pro Tag · Maximum ${fmtShort(m.known.maxOrNull() ?: 0.0)} g")
-        Small("Tage ohne Eingabe zählen hier als 0 g (${90-m.known.size} von 90 Tagen). Auch leere Planfelder zählen als 0 g. Das Tagebuch bleibt unverändert.")
+        Small("Tage ohne Eingabe zählen hier als 0 g (${days-m.known.size} von $days). Auch leere Planfelder zählen als 0 g. Das Tagebuch bleibt unverändert.")
         Field("Grundwert (Annahme)",base,{base=it},number=true,suffix="U/l",hint="Mitte des Befundbereichs, sofern unter dem Messwert. Sonst manuell.",error=if(base.isNotBlank() && b==null) "Ab 0 bis zur letzten Messung" else null)
         Field("Km (Modellannahme)",km,{km=it},number=true,suffix="g",error=if(k==null) "Positive Zahl erforderlich" else null)
         Text("Plan · 7 Tage ab dem nächsten Mittag")
@@ -73,7 +78,7 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
             val initial=curves[0][0]
             val colors=listOf(Color.Gray,Color(0xffef9837),Color(0xff419c75))
             val labels=listOf("Täglich bisheriger Ø","Dein Plan","Ohne Alkohol")
-            val history=if(inUnits) simulations[1].middle.dropLast(7) else remember(m,k) { (0..90).map { GgtModel.load(m.history.take(it),k) } }
+            val history=if(inUnits) simulations[1].middle.dropLast(7) else remember(m,k) { (0..days).map { GgtModel.load(m.history.take(it),k) } }
             if(inUnits) {
                 val date=m.anchorDay!!.format(Exporter.d)
                 Small("Blauer Punkt · ${fmtShort(history.first())} U/l am $date"+if(m.older) " angenommen. Befund vom ${m.lab!!.at.format(Exporter.d)} liegt vor dem Rückblick." else " gemessen.")
@@ -102,7 +107,7 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
             Small("Nur Männer. Stranges et al. fanden nach Berücksichtigung der Gesamtmenge bei Männern im Mittel 50,4 U/l bei täglichem und 38,6 U/l bei reinem Wochenendkonsum. Bei Frauen zeigte sich ein anderes Muster. Die Querschnittsdaten beweisen keine Ursache und liefern keinen Km.")
             Small("Pro Tag zählt A / (Km + A), A in g. Bei Km ist die Hälfte erreicht. 30 g sind ein frei gewähltes Beispiel. Die Sättigung ist eine Hypothese. Maximalbeitrag 1. Kein Grenzwert für sicheres Trinken.")
             Small("Jeder Beitrag wird mit 2 hoch (−Alter in Tagen / 26) gewichtet. Orrego et al. beobachteten 26 Tage Halbwertszeit bei 32 abstinenten Patienten. Die Übertragung auf einzelne Tage ist experimentell.")
-            Small("Die Balken zeigen 90 Tage von Mittag bis Mittag. Fehlende Angaben zählen als 0 g. Das kann den Konsum unterschätzen. Der Vergleich verteilt den 90-Tage-Durchschnitt gleichmäßig. Ohne U/l zeigt die Linie die gewichteten Beiträge der jeweils letzten 90 Tage ab null.")
+            Small("Wähle den ersten Tag der Rückschau im Kalender. Sie endet mit dem laufenden Alkoholtag und umfasst 1 bis 90 Tage von Mittag bis Mittag. Frühere Alkoholmengen bleiben unberücksichtigt. Fehlende Angaben zählen als 0 g. Das kann den Konsum unterschätzen. Der Vergleich verteilt den Durchschnitt der gewählten Tage gleichmäßig. Ohne U/l zeigt die Linie die gewichteten Beiträge ab dem gewählten Beginn, höchstens 90 Tage.")
             Small("Für U/l setzen wir die letzte Messung am Mittag des Messtags an. Ältere Befunde übernehmen wir als Annahme am linken Rand. Ab dort zählt jede Tagesmenge einmal. Die drei Pläne beginnen am nächsten Mittag mit demselben simulierten Wert.")
             Small("Vom Abstand zum Grundwert bleiben pro Tag rund 97,4 % übrig. Dann addieren wir den angenommenen maximalen Tageszuwachs × A / (Km + A). Bei 0 g entfällt der Zuwachs. Der maximale Zuwachs ist wissenschaftlich nicht bestimmt und beeinflusst den Verlauf stark. Auch die Mitte der Laborgrenzen ist nur ein Beispiel für den Grundwert.")
             Small("Die Linie verwendet 0,25 U/l maximalen Zuwachs pro Tag. Für das Farbband halbieren und verdoppeln wir diesen Faktor auf 0,125 und 0,50. Diese frei gewählten Szenarien zeigen, wie stark die Annahme das Ergebnis beeinflusst. Der tatsächliche Laborwert kann auch außerhalb liegen.")
@@ -175,7 +180,7 @@ private fun GgtPlots(
     val past=bars.size-7
     val values=history+curves[1].drop(1)
     val first=past+1-history.size
-    Text("90 Tage Rückblick und dein Plan")
+    Text("$past "+(if(past==1) "Tag" else "Tage")+" Rückblick und dein Plan")
     Small("Verlauf · $unit")
     if(band!=null) Small("Linie · mittlere Modellreaktion\nFarbband · schwache bis starke Reaktion für deinen Plan. Keine statistische Vorhersagespanne.")
     val limits=if(band==null) values else band.low+band.high
@@ -234,4 +239,44 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.ribbon(
         close()
     }
     drawPath(area,color.copy(alpha=.26f))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GgtStart(full:GgtModel,from:LocalDate,select:(LocalDate)->Unit) {
+    var open by remember { mutableStateOf(false) }
+    OutlinedButton(onClick={open=true},modifier=Modifier.fillMaxWidth()) {
+        Icon(Icons.Default.CalendarMonth,null)
+        Spacer(Modifier.width(6.dp))
+        Text("Rückschau ab ${from.format(Exporter.d)}")
+    }
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+        for(n in listOf(7L,30L,90L)) {
+            TextButton(onClick={select(full.start.minusDays(n))}) { Text("$n Tage") }
+        }
+    }
+    if(!open) return
+    val first=full.windowStart
+    val last=full.start.minusDays(1)
+    val allowed=remember(first,last) {
+        object:SelectableDates {
+            override fun isSelectableDate(utcTimeMillis:Long):Boolean =
+                Instant.ofEpochMilli(utcTimeMillis).atZone(ZoneOffset.UTC).toLocalDate() in first..last
+            override fun isSelectableYear(year:Int)=year in first.year..last.year
+        }
+    }
+    val picker=rememberDatePickerState(
+        initialSelectedDateMillis=from.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
+        yearRange=first.year..last.year,selectableDates=allowed)
+    DatePickerDialog(onDismissRequest={open=false},confirmButton={
+        TextButton(enabled=picker.selectedDateMillis?.let(allowed::isSelectableDate)==true,onClick={
+            picker.selectedDateMillis?.let {
+                val day=Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                if(day in first..last) select(day)
+            }
+            open=false
+        }) { Text("OK") }
+    },dismissButton={ TextButton({open=false}) { Text("Abbrechen") } }) {
+        DatePicker(picker,title=null)
+    }
 }

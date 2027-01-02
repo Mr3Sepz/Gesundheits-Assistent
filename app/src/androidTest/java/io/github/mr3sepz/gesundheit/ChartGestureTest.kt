@@ -51,6 +51,19 @@ class ChartGestureTest {
         rule.onNodeWithText("liegt vor dem Rückblick",substring=true).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("Planbeginn bis Tag 7 · GGT simuliert (U/l)").performScrollTo().assertIsDisplayed()
     }
+    @Test fun ggtRange() {
+        val cfg=Config(person=Person(male=true))
+        rule.setContent { AppTheme(cfg) {
+            Column { GgtButton(io.github.mr3sepz.gesundheit.data.AppState(config=cfg),LocalDateTime.of(2040,1,3,7,0)) }
+        } }
+        rule.onNodeWithText("GGT-Prognose",substring=true).performClick()
+        rule.onNodeWithText("7 Tage").performScrollTo().performClick()
+        rule.onNodeWithText("Rückschau ab",substring=true).performScrollTo().performClick()
+        rule.onNodeWithText("Abbrechen").performClick()
+        rule.onNodeWithText("7 Tage Rückblick und dein Plan").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("90 Tage").performScrollTo().performClick()
+        rule.onNodeWithText("90 Tage Rückblick und dein Plan").performScrollTo().assertIsDisplayed()
+    }
     @Test fun modelDialog() {
         val cfg=Config(person=Person(male=true))
         rule.setContent { AppTheme(cfg) {

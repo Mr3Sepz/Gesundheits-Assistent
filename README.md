@@ -189,3 +189,15 @@ Ein erneuter Import ist nicht erforderlich.
 In den Blutdruckdiagrammen für Wachphase, Schlafphase und 24 Stunden markieren gelbe Bänder den erhöhten Bereich. Grün verblasst über 10 mmHg nach unten. Rot reicht mindestens 10 mmHg nach oben und bis mindestens 5 mmHg über die jeweilige Spitze. Der obere und der untere Blutdruckwert werden getrennt berücksichtigt. Bei einer Überschneidung hat Rot Vorrang vor Grün.
 
 Die Farben folgen den jeweiligen Referenzgrenzen, die gestrichelten Linien weiterhin den persönlichen Zielen. Die Bänder erscheinen in der Einzelansicht jeder Phase, im PDF-Ausschnitt und im jeweiligen Bericht. Bei mehreren gemeinsam dargestellten Phasen gelten unterschiedliche Grenzen. Daher bleibt der gemeinsame Hintergrund neutral.
+
+## Gesundheits-Assistent 1.14.0
+
+- Unter **Einstellungen → Übersicht · Leber & Galle → Werte auswählen** lässt sich jede Kennzahl einzeln ein- und ausblenden. Die Übersicht zeigt Messdatum, Vorwert, eine maßstäbliche Farbskala bei bekannten Grenzen und eine kurze Einordnung.
+- Unter **Auswertung → Galle / Leber → Leber & Galle** stehen Verlauf, einzelne Messtage und ein zweiseitiges PDF mit Statistik, Rechenwegen und Quellen zur Verfügung. Die Auswahl der Übersicht schränkt den Bericht nicht ein.
+- Der De-Ritis-Quotient berücksichtigt die Referenzbereiche von AST und ALT. Sind beide im Bereich, löst das Verhältnis allein keine Warnung aus. Der R-Quotient beschreibt ein Muster bei Verdacht auf medikamentöse Leberschädigung. Beide Berechnungen setzen zusammengehörige Messungen zum gleichen Zeitpunkt voraus.
+- Der Fatty Liver Index (FLI) nutzt zur GGT jeweils den zeitlich nächsten Wert für Gewicht, Taillenumfang und Triglyceride innerhalb eines Jahres davor oder danach. Bei gleichem Tagesabstand gilt der frühere Tag. Die Körpergröße stammt aus der letzten Messung bis zur GGT. Die verwendeten Daten sind einsehbar.
+- Die Farben dienen der Orientierung. Die Indizes liefern keine Diagnose. Es werden keine neuen Laborwerte benötigt. Die App bleibt offline und das ZIP-Format bleibt erhalten.
+
+Die optionale Alkoholspur zeigt Tageswerte oder den Mittelwert der dokumentierten Tage in den 30 Kalendertagen vor dem jeweiligen Labortag. Eingetragene 0 g zählen mit. Fehlende Angaben bleiben offen. Bei zeitlich weit auseinanderliegenden Messungen ist die Aussagekraft des FLI eingeschränkt.
+
+Grundlagen sind [Bedogni et al. zum FLI](https://pmc.ncbi.nlm.nih.gov/articles/PMC1636651/), [Nyblom et al. zum AST/ALT-Verhältnis](https://pubmed.ncbi.nlm.nih.gov/15208167/) sowie die AASLD zu [Leberenzymen](https://www.aasld.org/liver-fellow-network/core-series/back-basics/how-approach-elevated-liver-enzymes) und [medikamentös bedingten Leberschäden](https://pmc.ncbi.nlm.nih.gov/articles/PMC9936988/). Die Farbabstufungen und das Jahresfenster sind Darstellungs- und Zuordnungsregeln der App.

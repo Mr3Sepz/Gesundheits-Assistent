@@ -91,7 +91,14 @@ internal object Liver {
             else -> LiverTone.RED to "AST mindestens doppelt so hoch wie ALT. Alkoholassoziierte Schäden sind eine mögliche Ursache."+
                 if(flag(g)=="↑") " Auch die GGT ist erhöht. Gemeinsam ärztlich einordnen lassen." else ""
         }
-        return LiverPoint("DR",a.at,q,tone=color,meaning=msg,inputs=listOf("AST ${fmtShort(a.v1)} / ALT ${fmtShort(b.v1)} (U/l)"))
+        val relation=when {
+            q<1 -> "AST ist niedriger als ALT."
+            q==1.0 -> "AST und ALT sind gleich hoch."
+            q<2 -> "AST ist höher als ALT."
+            else -> "AST ist mindestens doppelt so hoch wie ALT."
+        }
+        val explanation=if(color in listOf(LiverTone.GREEN,LiverTone.GRAY,LiverTone.LOW)) "$relation $msg" else msg
+        return LiverPoint("DR",a.at,q,tone=color,meaning=explanation,inputs=listOf("AST ${fmtShort(a.v1)} / ALT ${fmtShort(b.v1)} (U/l)"))
     }
     private fun fli(g:Entry,all:Map<String,List<Entry>>,missing:MutableList<String>):LiverPoint? {
         val d=g.at.toLocalDate()

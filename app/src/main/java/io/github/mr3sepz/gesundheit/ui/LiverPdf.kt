@@ -29,7 +29,7 @@ internal object LiverPdf:PdfLayout() {
             val series=keys.map { k -> r.data.series[k].orEmpty().mapNotNull { p ->
                 (if(keys.size>1) p.percent else p.value)?.let { p to it }
             } }
-            val high=max(base,(series.flatten().maxOfOrNull { it.second } ?: 0.0)*1.06)
+            val high=if(keys.first()=="FLI") 100.0 else max(base,(series.flatten().maxOfOrNull { it.second } ?: 0.0)*1.06)
             val bottom=top+76f
             fun y(v:Double)=bottom-(v/high*58).toFloat()
             text(name,34f,top+9,10f,ink,true)
@@ -57,7 +57,7 @@ internal object LiverPdf:PdfLayout() {
                 line.forEach { (point,v) ->
                     val px=x(point.day)
                     drawCircle(px,y(v),3.2f,p)
-                    if(keys.size==1) drawCircle(px,y(v),2.4f,pen(8f,color(point.tone)))
+                    if(keys.size==1 || point.tone==LiverTone.LOW) drawCircle(px,y(v),2.4f,pen(8f,color(point.tone)))
                 }
             }
         }
@@ -97,7 +97,7 @@ internal object LiverPdf:PdfLayout() {
             val m=v.size/2
             val p=points.last()
             fun show(a:Double)=p.copy(value=a).shown
-            val label=p.range?.label(MUnit(""))?.substringAfter(" ")?.trim() ?: when(k) {
+            val label=p.range?.let { it.label(MUnit("")).removePrefix(it.source).trim() } ?: when(k) {
                 "FLI" -> "30 / 60"
                 "DR" -> "1 / 2"
                 "R" -> "2 / 5"

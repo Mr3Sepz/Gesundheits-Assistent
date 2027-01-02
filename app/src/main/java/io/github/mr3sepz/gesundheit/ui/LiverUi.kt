@@ -80,7 +80,7 @@ internal fun LiverHome(s:AppState,now:LocalDateTime) {
     val r=remember(s.entries,s.config,now.toLocalDate()) {
         Liver.evaluate(s.entries.filter { it.at<=now },s.config,LocalDate.MIN,now.toLocalDate())
     }
-    if(r.points.isEmpty()) return
+    if(r.points.isEmpty() || keys.none { it in r.series || it in listOf("FLI","DR","R") }) return
     Panel("Leber & Galle") {
         Liver.names.filterKeys { it in keys }.forEach { (k,name) ->
             val p=r.latest(k)

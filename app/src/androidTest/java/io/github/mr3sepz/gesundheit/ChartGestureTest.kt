@@ -40,6 +40,17 @@ class ChartGestureTest {
         } }
         rule.onNodeWithText("GGT-Prognose",substring=true).assertIsNotEnabled()
     }
+    @Test fun modelWithResult() {
+        val now=LocalDateTime.of(2040,4,1,16,0)
+        val lab=Entry(type="GGT",at=now.minusMonths(5),v1=79.0,
+            attrs=mapOf("ref" to LabRange("Labor",10.0,60.0).encode()))
+        val state=io.github.mr3sepz.gesundheit.data.AppState(entries=listOf(lab,Entry(type=T.ALCOHOL,at=now.minusDays(1),v1=25.0)),config=Config(person=Person(male=true)))
+        rule.setContent { AppTheme(state.config) { Column { GgtButton(state,now) } } }
+        rule.onNodeWithText("GGT-Prognose",substring=true).performClick()
+        rule.onNodeWithText("Farbband · schwache",substring=true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("liegt vor dem Rückblick",substring=true).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("Planbeginn bis Tag 7 · GGT simuliert (U/l)").performScrollTo().assertIsDisplayed()
+    }
     @Test fun modelDialog() {
         val cfg=Config(person=Person(male=true))
         rule.setContent { AppTheme(cfg) {

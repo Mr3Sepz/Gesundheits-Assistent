@@ -36,7 +36,7 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
     var km by remember { mutableStateOf("30") }
     val plan=remember(m) { List(7) { mutableStateOf("0") } }
     val amounts=plan.mapNotNull { parseNumber(it.value.ifBlank { "0" })?.takeIf { a -> a in 0.0..1000.0 } }
-    val b=parseNumber(base)?.takeIf { it>=0 && it<(m.lab?.v1 ?: 0.0) }
+    val b=parseNumber(base)?.takeIf { it>=0 && it<=(m.lab?.v1 ?: 0.0) }
     val k=parseNumber(km)?.takeIf { it.isFinite() && it>0 }
     AlertDialog(close,confirmButton={TextButton(close){Text("Schließen")}},title={
         Row(verticalAlignment=Alignment.CenterVertically) {
@@ -52,7 +52,7 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
         Text("${m.known.size}/90 Tage erfasst · ${m.known.count { it==0.0 }} alkoholfrei")
         Small("Ø ${fmt(m.mean,1)} g pro Tag · Maximum ${fmtShort(m.known.maxOrNull() ?: 0.0)} g")
         Small("Tage ohne Eingabe zählen hier als 0 g (${90-m.known.size} von 90 Tagen). Auch leere Planfelder zählen als 0 g. Das Tagebuch bleibt unverändert.")
-        Field("Grundwert (Annahme)",base,{base=it},number=true,suffix="U/l",hint="Mitte des Befundbereichs, sofern unter dem Messwert. Sonst manuell.",error=if(base.isNotBlank() && b==null) "Ab 0 und unter der letzten Messung" else null)
+        Field("Grundwert (Annahme)",base,{base=it},number=true,suffix="U/l",hint="Mitte des Befundbereichs, sofern unter dem Messwert. Sonst manuell.",error=if(base.isNotBlank() && b==null) "Ab 0 bis zur letzten Messung" else null)
         Field("Km (Modellannahme)",km,{km=it},number=true,suffix="g",error=if(k==null) "Positive Zahl erforderlich" else null)
         Text("Plan · 7 Tage ab dem nächsten Mittag")
         plan.forEachIndexed { i,v ->
@@ -66,22 +66,34 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
                 Small("Gegenüber dem bisherigen Tagesmittel ${if(pct>0) "+" else ""}${fmt(pct,1)} % Alkohol")
             }
             if(amounts.max()>0) Small("Höchste Tagesmenge im Plan · ${fmtShort(amounts.max())} g")
-            val curves=listOf(m.series(List(7){m.mean},k),m.series(amounts,k),m.series(List(7){0.0},k))
+            val plans=listOf(List(7){m.mean},amounts,List(7){0.0})
+            val simulations=plans.mapNotNull { m.corridor(it,k,b) }
+            val inUnits=simulations.size==plans.size
+            val curves=if(inUnits) simulations.map { it.middle.takeLast(8) } else plans.map { m.series(it,k) }
             val initial=curves[0][0]
             val colors=listOf(Color.Gray,Color(0xffef9837),Color(0xff419c75))
             val labels=listOf("Täglich bisheriger Ø","Dein Plan","Ohne Alkohol")
-            val history=remember(m,k) { (0..90).map { GgtModel.load(m.history.take(it),k) } }
-            GgtPlots(history,curves,m.history+amounts,colors,"Modellpunkte")
+            val history=if(inUnits) simulations[1].middle.dropLast(7) else remember(m,k) { (0..90).map { GgtModel.load(m.history.take(it),k) } }
+            if(inUnits) {
+                val date=m.anchorDay!!.format(Exporter.d)
+                Small("Blauer Punkt · ${fmtShort(history.first())} U/l am $date"+if(m.older) " angenommen. Befund vom ${m.lab!!.at.format(Exporter.d)} liegt vor dem Rückblick." else " gemessen.")
+                Small("Planbeginn · ${m.start.format(Exporter.d)} · simuliert ≈ ${fmt(initial,1)} U/l")
+            } else Small("Nur Modellpunkte. Für U/l werden ein GGT-Befund und ein Grundwert höchstens in Höhe des Befunds benötigt.")
+            GgtPlots(history,curves,m.history+amounts,colors,if(inUnits) "GGT simuliert (U/l)" else "Modellpunkte",
+                if(inUnits) simulations[1] else null)
             for(i in listOf(1,2,0)) {
                 val last=curves[i].last()
-                val approx=m.estimate(b,initial,last)
                 val change=if(initial>0) "${if(last>initial) "+" else ""}${fmt(100*(last/initial-1),1)} %" else "${fmt(last,2)} Modellpunkte"
                 Row(verticalAlignment=Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).background(colors[i]))
-                    Small("  ${labels[i]} · $change"+(approx?.let { " · hypothetisch ≈ ${fmt(it)} U/l" } ?: ""))
+                    Small("  ${labels[i]} · $change"+(if(inUnits) " · ≈ ${fmt(last,1)} U/l" else ""))
                 }
             }
-            Small("Prozentangaben betreffen nur die modellierte Zusatzbelastung. U/l setzen voraus, dass die letzte Messung heute noch gilt. Bei Startwert null sind nur Modellpunkte möglich.")
+            if(inUnits) {
+                val span=simulations[1]
+                Small("Dein Plan · Tag 7 · Modellspanne ${fmt(span.low.last(),2)} bis ${fmt(span.high.last(),2)} U/l")
+            }
+            Small(if(inUnits) "Änderung der simulierten GGT seit Planbeginn. Nur ein Rechenbeispiel, keine Vorhersage des Laborbefunds." else "Prozentangaben betreffen nur die Modellpunkte seit Planbeginn.")
             Text("Die Sättigung kann hohe Einzelmengen rechnerisch begünstigen. Trinken zu bündeln ist keine Empfehlung. Das Modell bildet akute Risiken nicht ab.")
         }
     } })
@@ -90,9 +102,18 @@ private fun GgtDialog(m:GgtModel,close:()->Unit) {
             Small("Nur Männer. Stranges et al. fanden nach Berücksichtigung der Gesamtmenge bei Männern im Mittel 50,4 U/l bei täglichem und 38,6 U/l bei reinem Wochenendkonsum. Bei Frauen zeigte sich ein anderes Muster. Die Querschnittsdaten beweisen keine Ursache und liefern keinen Km.")
             Small("Pro Tag zählt A / (Km + A), A in g. Bei Km ist die Hälfte erreicht. 30 g sind ein frei gewähltes Beispiel. Die Sättigung ist eine Hypothese. Maximalbeitrag 1. Kein Grenzwert für sicheres Trinken.")
             Small("Jeder Beitrag wird mit 2 hoch (−Alter in Tagen / 26) gewichtet. Orrego et al. beobachteten 26 Tage Halbwertszeit bei 32 abstinenten Patienten. Die Übertragung auf einzelne Tage ist experimentell.")
-            Small("Die Summe B umfasst jeweils 90 Tage von Mittag bis Mittag. Der laufende Tag zählt nach Eintrag. Ältere Beiträge entfallen. Tage ohne Eintrag zählen auch im Durchschnitt als 0 g. Das kann den Konsum unterschätzen. Der Vergleich verteilt den bisherigen Durchschnitt gleichmäßig.")
-            Small("Bei vorhandenem Befund, passendem Grundwert und B am Start > 0 gilt als Rechenbeispiel G = Grundwert + (letzte GGT − Grundwert) × B am Tag / B am Start. Die Mitte der Laborgrenzen ist eine Annahme. Der tatsächliche Grundwert und andere Ursachen einer Erhöhung bleiben unbekannt. Alte Befunde können stark abweichen.")
+            Small("Die Balken zeigen 90 Tage von Mittag bis Mittag. Fehlende Angaben zählen als 0 g. Das kann den Konsum unterschätzen. Der Vergleich verteilt den 90-Tage-Durchschnitt gleichmäßig. Ohne U/l zeigt die Linie die gewichteten Beiträge der jeweils letzten 90 Tage ab null.")
+            Small("Für U/l setzen wir die letzte Messung am Mittag des Messtags an. Ältere Befunde übernehmen wir als Annahme am linken Rand. Ab dort zählt jede Tagesmenge einmal. Die drei Pläne beginnen am nächsten Mittag mit demselben simulierten Wert.")
+            Small("Vom Abstand zum Grundwert bleiben pro Tag rund 97,4 % übrig. Dann addieren wir den angenommenen maximalen Tageszuwachs × A / (Km + A). Bei 0 g entfällt der Zuwachs. Der maximale Zuwachs ist wissenschaftlich nicht bestimmt und beeinflusst den Verlauf stark. Auch die Mitte der Laborgrenzen ist nur ein Beispiel für den Grundwert.")
+            Small("Die Linie verwendet 0,25 U/l maximalen Zuwachs pro Tag. Für das Farbband halbieren und verdoppeln wir diesen Faktor auf 0,125 und 0,50. Diese frei gewählten Szenarien zeigen, wie stark die Annahme das Ergebnis beeinflusst. Der tatsächliche Laborwert kann auch außerhalb liegen.")
+            Small("Herleitung eines Beispiels · Randell et al. beobachteten nach 28 Tagen mit täglich 375 ml Wein bei gesunden Männern im Mittel 19,6 → 22,3 U/l. In 35 von 48 Durchgängen stieg die GGT. Die Studie bestimmt keinen maximalen Tageszuwachs.")
+            Small("Nehmen wir 12 Vol.-% an, entsprechen 375 ml etwa 35,5 g Alkohol. Bei Km = 30 g wirken rund 54 % des Maximums. Mit 26 Tagen Halbwertszeit summieren sich 28 Tagesbeiträge auf etwa 20 volle Beiträge. Setzen wir den Ausgangswert als Grundwert an, ergeben 2,7 / (20 × 0,54) rund 0,25 U/l pro Tag. Andere Annahmen ergeben andere Zahlen.")
+            Small("Eine kontrollierte Studie mit elf Männern fand nach drei Wochen mit täglich 40 g keinen signifikanten GGT-Effekt. Das Beispiel lässt sich daher nicht verlässlich auf Einzelpersonen übertragen. Ein sinkender Modellwert belegt keine Erholung der Leber.")
             Small("Kein medizinisch validiertes Verfahren. Planwerte fließen weder ins Tagebuch noch in die Risikoberechnung ein. Bei körperlicher Abhängigkeit eine Reduktion ärztlich begleiten lassen.")
+            Small("Warum reicht die Grammzahl allein nicht? Bei 30 g und Km = 30 g ergibt die Formel ½. Der Tagesfaktor bestimmt, wie viele U/l diese Hälfte ausmacht. Die ACG-Leitlinie beschreibt große individuelle Unterschiede bei der GGT.")
+            SourceButton("ACG-Leitlinie · Alkohol und Leber","https://pubmed.ncbi.nlm.nih.gov/38174913/")
+            SourceButton("Randell et al. · Wein über 4 Wochen","https://pubmed.ncbi.nlm.nih.gov/9524293/")
+            SourceButton("Kontrollstudie · 40 g täglich","https://pubmed.ncbi.nlm.nih.gov/12544006/")
             SourceButton("Stranges et al. 2004 · Tabelle 5","https://pubmed.ncbi.nlm.nih.gov/15201638/")
             SourceButton("Orrego et al. 1985","https://pubmed.ncbi.nlm.nih.gov/2859812/")
             SourceButton("Episodischer Konsum · 2019","https://pubmed.ncbi.nlm.nih.gov/30890357/")
@@ -147,7 +168,7 @@ private fun GgtChart(
 @Composable
 private fun GgtPlots(
     history:List<Double>,curves:List<List<Double>>,bars:List<Double?>,
-    colors:List<Color>,unit:String
+    colors:List<Color>,unit:String,band:GgtModel.Corridor?
 ) {
     val grid=MaterialTheme.colorScheme.outlineVariant
     val blue=Color(0xff508fce)
@@ -156,10 +177,17 @@ private fun GgtPlots(
     val first=past+1-history.size
     Text("90 Tage Rückblick und dein Plan")
     Small("Verlauf · $unit")
-    GgtChart(values,137.dp) { y ->
+    if(band!=null) Small("Linie · mittlere Modellreaktion\nFarbband · schwache bis starke Reaktion für deinen Plan. Keine statistische Vorhersagespanne.")
+    val limits=if(band==null) values else band.low+band.high
+    GgtChart(limits,150.dp) { y ->
         val dx=size.width/bars.size
         fun point(i:Int)=Offset((first+i)*dx,y(values[i]))
         drawLine(grid,Offset(past*dx,0f),Offset(past*dx,size.height))
+        if(band!=null) {
+            val split=history.lastIndex
+            ribbon(band,0,split,first*dx,dx,y,blue)
+            ribbon(band,split,values.lastIndex,first*dx,dx,y,colors[1])
+        }
         for(i in 1 until values.size) {
             drawLine(if(i<history.size) blue else colors[1],point(i-1),point(i),1.8.dp.toPx())
         }
@@ -177,7 +205,10 @@ private fun GgtPlots(
     }
     Small("Blau · Rückblick   Orange · Plan\nGraue Markierung · kein Eintrag, als 0 g gerechnet")
     Text("Planbeginn bis Tag 7 · $unit")
-    GgtChart(curves.flatten(),136.dp) { y ->
+    val zoom=if(band==null) curves.flatten() else curves.flatten()+band.low.takeLast(8)+band.high.takeLast(8)
+    GgtChart(zoom,155.dp) { y ->
+        if(band!=null) ribbon(band,band.low.lastIndex-7,band.low.lastIndex,
+            -(band.low.lastIndex-7)*(size.width/7),size.width/7,y,colors[1])
         for(i in 0..7) {
             val x=i*size.width/7
             drawLine(grid,Offset(x,0f),Offset(x,size.height))
@@ -188,4 +219,19 @@ private fun GgtPlots(
                 pathEffect=if(j==0) PathEffect.dashPathEffect(floatArrayOf(9f,6f)) else null)
         }
     }
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.ribbon(
+    band:GgtModel.Corridor,start:Int,end:Int,origin:Float,step:Float,
+    y:(Double)->Float,color:Color
+) {
+    if(start>=end) return
+    fun x(i:Int)=origin+i*step
+    val area=Path().apply {
+        moveTo(x(start),y(band.high[start]))
+        for(i in start+1..end) lineTo(x(i),y(band.high[i]))
+        for(i in end downTo start) lineTo(x(i),y(band.low[i]))
+        close()
+    }
+    drawPath(area,color.copy(alpha=.26f))
 }

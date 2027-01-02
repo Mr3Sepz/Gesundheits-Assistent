@@ -16,6 +16,11 @@ class OverviewTest {
         assertNull(GgtModel.create(s.copy(config=Config(person=Person(male=false))),now))
         val m=GgtModel.create(s,now)!!
         assertEquals(35.0,m.base!!,.0001)
+        assertTrue(m.older)
+        assertEquals(m.windowStart,m.anchorDay)
+        val recent=GgtModel.create(s.copy(entries=listOf(lab.copy(at=now.minusDays(8)))),now)!!
+        assertFalse(recent.older)
+        assertEquals(today.minusDays(8),recent.anchorDay)
         assertEquals(today.plusDays(1),m.start)
         assertEquals(90,m.known.size)
         assertEquals(30.0,m.known.sum(),.00001)
@@ -25,12 +30,31 @@ class OverviewTest {
         assertEquals(.5,a.first(),.0001)
         assertTrue(a.zipWithNext().all { it.first>it.second })
         assertTrue(m.series(List(7){30.0},30.0).last()>a.first())
-        assertEquals(65.0,m.estimate(m.base,.5,.25)!!,.0001)
-        assertNull(m.estimate(95.0,.5,.25))
-        assertNull(m.estimate(35.0,0.0,.25))
+        val dry=List(7){0.0}
+        val track=m.simulation(dry,30.0,35.0,3.0)!!
+        assertEquals(98,track.size)
+        assertEquals(95.0,track.first(),.00001)
+        assertEquals(65.0,track[26],.00001)
+        assertEquals(16,recent.simulation(dry,30.0,35.0,3.0)!!.size)
+        val plan=m.simulation(listOf(30.0)+dry.drop(1),30.0,35.0,3.0)!!
+        assertEquals(track.take(91),plan.take(91))
+        assertEquals(1.5,plan[91]-track[91],.00001)
+        assertNull(m.simulation(dry,30.0,96.0,3.0))
+        assertNull(m.simulation(dry,30.0,35.0,null))
+        val wines=(1..28).map { Entry(type=T.ALCOHOL,at=AlcoholDay.start(today.minusDays(it.toLong()-1)),v1=35.5) }
+        val example=GgtModel.create(s.copy(entries=wines+lab.copy(at=now.minusDays(27),v1=19.6)),now)!!
+        assertEquals(22.3,example.simulation(dry,30.0,19.6,.25)!![28],.02)
+        val band=example.corridor(dry,30.0,19.6)!!
+        assertEquals(22.3,band.middle[28],.02)
+        assertEquals(band.low.first(),band.high.first(),.0)
+        assertTrue(band.middle.indices.all { band.low[it]<=band.middle[it] && band.middle[it]<=band.high[it] })
+        val withPlan=example.corridor(List(7){30.0},30.0,19.6)!!
+        assertEquals(band.middle.dropLast(7),withPlan.middle.dropLast(7))
+        assertTrue(withPlan.high.last()>band.high.last())
+        assertNull(example.corridor(dry,30.0,null))
         val partial=GgtModel.create(s.copy(entries=listOf(rows.first(),lab)),now)!!
         assertEquals(30.0/90,partial.mean,.00001)
-        assertEquals(65.0,partial.estimate(35.0,.5,.25)!!,.0001)
+        assertEquals(track,partial.simulation(dry,30.0,35.0,3.0))
         assertEquals(a,partial.series(List(7){0.0},30.0))
         assertEquals(today,GgtModel.create(s,now.withHour(11))!!.start)
         assertNull(GgtModel.create(s.copy(entries=listOf(lab.copy(v1=31.0))),now)!!.base)

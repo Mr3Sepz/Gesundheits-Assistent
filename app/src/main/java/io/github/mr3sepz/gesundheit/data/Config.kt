@@ -21,10 +21,12 @@ data class Config(
     val hiddenMsgs: Map<String, String> = emptyMap(), val doneMsgs: Set<String> = emptySet(),
     val stool: Boolean = false, val remind: Boolean = true, val remindVac: Boolean = true, val recheckMin: Int = 30, val repeatMin: Int = 60, val daysBack: Int = 1,
     val backupFolder: String? = null, val backupEvery: Int = 7, val lastBackup: String? = null, val backupError: String? = null, val welcomed: Boolean = false,
+    val liverCards:Set<String> = Liver.defaults,
 ) {
     fun unit(id: String) = units[id] ?: 0
 
     fun toJson(): Map<String, Any?> = mapOf(
+        "liverCards" to liverCards.toList(),
         "labels" to labels, "assigned" to assigned, "pressureLimits" to pressureLimits, "lastAlarm" to lastAlarm,
         "risk" to risk,
         "hours" to hours.map { it.toString() }, "planSort" to planSort, "activeSort" to activeSort, "labs" to labDefaults,
@@ -47,6 +49,7 @@ data class Config(
             fun list(k: String) = j[k] as? List<Map<String, Any?>> ?: emptyList()
             val p = map("person"); val r = map("rules")
             return Config(
+                liverCards=(j["liverCards"] as? List<String>)?.toSet() ?: d.liverCards,
                 labels=(j["labels"] as? List<String>) ?: d.labels,
                 assigned=map("assigned").mapValues { (it.value as? List<String>).orEmpty() },
                 pressureLimits=map("pressureLimits").mapValues { it.value.toString() },

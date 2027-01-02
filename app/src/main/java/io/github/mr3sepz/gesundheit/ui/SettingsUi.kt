@@ -25,6 +25,7 @@ fun SettingsPage(s: AppState) {
         Panel("Aussehen") {
             Choice("Thema", Look.entries.map { it to it.title }, c.look, { x -> set { it.copy(look = x) } })
             if (c.look == Look.MATERIAL) { Choice("Helligkeit", listOf(0 to "Wie das System", 1 to "Hell", 2 to "Dunkel"), c.dark, { x -> set { it.copy(dark = x) } }); if (Build.VERSION.SDK_INT >= 31) Toggle("Farben vom Hintergrundbild", c.dynamic) { x -> set { it.copy(dynamic = x) } } } }
+        LiverSettings(c)
         Panel("Blutdruck-Durchschnitte") {
             Text("Voreinstellung für fehlende Schlafzeiten. Bereits gespeicherte Zeiträume bleiben erhalten.")
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { TimeField("Tag beginnt", c.rules.dayStart, { x -> if (x != c.rules.nightStart) set { it.copy(rules = it.rules.copy(dayStart = x)) } }, Modifier.weight(1f)); TimeField("Nacht beginnt", c.rules.nightStart, { x -> if (x != c.rules.dayStart) set { it.copy(rules = it.rules.copy(nightStart = x)) } }, Modifier.weight(1f)) }

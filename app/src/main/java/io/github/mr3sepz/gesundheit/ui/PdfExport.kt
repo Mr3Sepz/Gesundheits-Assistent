@@ -37,7 +37,7 @@ internal fun RegisterChart(chart:PrintChart) {
 }
 
 @Composable
-internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison(),state:AppState?=null,items:List<Entry> = emptyList(),nightCompare:Comparison=compare) {
+internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:LocalDate,to:LocalDate,nights:List<NightResult> = emptyList(),compact:Boolean=false,alcohol:Map<LocalDate,Double>?=null,compare:Comparison=Comparison(),state:AppState?=null,items:List<Entry> = emptyList(),nightCompare:Comparison=compare,liver:LiverReport?=null) {
     val bp=bpTypes.filter { id -> items.any { it.type==id && it.v1!=null && it.v2!=null } }
     var selectedReport by remember(bp) { mutableStateOf(bp.firstOrNull().orEmpty()) }
     val ctx=LocalContext.current
@@ -73,11 +73,12 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
         scope.launch {
             try {
                 val bytes=withContext(Dispatchers.Default) { when {
+                    liver!=null -> LiverPdf.render(liver,from,to)
                     state!=null && id in bp -> PressurePdf.render(PressureReport(id,state,items),from,to,if(id==T.PRESS_NIGHT) nightCompare else compare,compact)
                     summary -> OxygenPdf.render(nights,from,to,compact,alcohol,compare)
                     else -> AnalysisPdf.render(plots,from,to,includeStats,appendix,compare.notice)
                 } }
-                val name=(if(id in bp) "Blutdruck-"+phase(id) else "Auswertung")+"-${LocalDate.now()}.pdf"
+                val name=(if(liver!=null) "Leber-Galle" else if(id in bp) "Blutdruck-"+phase(id) else "Auswertung")+"-${LocalDate.now()}.pdf"
                 if(share) Backup.share(ctx,name,"application/pdf",bytes)
                 else { pending=bytes; save.launch(name) }
             } catch(e:Exception) { pending=null; report(e) }
@@ -91,9 +92,10 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
         Column(Modifier.verticalScroll(rememberScrollState())) {
             if(bp.isNotEmpty()) Choice("Einzelbericht",bp.map { it to ("Blutdruck – "+phase(it)) }+("" to "Diagrammausschnitt"),selectedReport,{selectedReport=it})
             if(compare.filtered) Text(compare.notice)
-            if(selectedReport in bp) Text("Zwei Seiten mit Statistik und Quellen für den gefilterten Zeitraum, unabhängig vom Zoom.")
+            if(liver!=null) Text("Leber & Galle · Zwei Seiten mit Verläufen, Statistik, verwendeten Messwerten und Quellen. Die Auswahl der Übersicht hat keinen Einfluss auf diesen Bericht.")
+            else if(selectedReport in bp) Text("Zwei Seiten mit Statistik und Quellen für den gefilterten Zeitraum, unabhängig vom Zoom.")
             else if(nights.isNotEmpty()) Toggle("O₂-Nachtbericht",oxygen,"HBₒₓᵢ, ODI3 und T90 · alle gewerteten Nächte im gewählten Zeitraum, unabhängig von Zoom und Pulsfilter. Zwei Seiten mit Statistik und Quellen."+if(alcohol!=null) " Alkohol wird mit exportiert." else "") { oxygen=it }
-            if(selectedReport !in bp && (!oxygen || nights.isEmpty())) {
+            if(liver==null && selectedReport !in bp && (!oxygen || nights.isEmpty())) {
             Text("Bis zu zwei Diagramme pro Seite. Die Statistik gilt für den sichtbaren Zeitabschnitt jedes Diagramms.")
             Toggle("Statistische Kennzahlen",stats) { stats=it }
             if(compare.mode!=EventMode.WITHOUT) Toggle("Tagebuchnotizen",notes,"Anhang für den gesamten gewählten Zeitraum, unabhängig vom Zoom.") { notes=it }
@@ -101,11 +103,11 @@ internal fun PdfButton(charts:Map<Any,PrintChart>,entries:List<Entry>,from:Local
             }
         }
     },confirmButton={
-        TextButton({ export(false) },enabled=selectedReport in bp || charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Speichern") }
+        TextButton({ export(false) },enabled=liver!=null || selectedReport in bp || charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Speichern") }
     },dismissButton={
         Row {
             TextButton({ open=false }) { Text("Abbrechen") }
-            TextButton({ export(true) },enabled=selectedReport in bp || charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Teilen") }
+            TextButton({ export(true) },enabled=liver!=null || selectedReport in bp || charts.isNotEmpty() || (oxygen && nights.isNotEmpty())) { Text("Teilen") }
         }
     })
 }

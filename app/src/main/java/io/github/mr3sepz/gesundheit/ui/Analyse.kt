@@ -40,7 +40,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val cats = Cat.entries.filter { c -> chartable.any { it.cat == c } }; val metrics = chartable.filter { it.cat == Sel.cat && (it.id in used || (it.id==T.MED && s.plans.isNotEmpty()) || it.cat == Cat.PRESSURE) }
     val options = B12Overview.filters(metrics.map { it.id }).mapNotNull { Catalog.get(it) }
     val selected = Sel.types[Sel.cat]?.filter { t -> options.any { it.id == t } }?.toSet()?.takeIf { it.isNotEmpty() } ?: (if (Sel.cat == Cat.PRESSURE) setOf(T.PRESS) else options.filter { it.id != T.HEIGHT }.take(if (Sel.cat == Cat.LIPID) 4 else 1).map { it.id }.toSet())
-    val chosen = B12Overview.expanded(selected)
+    var liverMode by remember { mutableStateOf(true) }
+    var averageAlcohol by remember { mutableStateOf(false) }
+    val hepatic=Sel.cat==Cat.LIVER && liverMode && !Sel.table
+    val chosen = if(hepatic) Liver.labs.toSet() else B12Overview.expanded(selected)
     val from = if (Sel.days == -1) Sel.from else if (Sel.days == 0) LocalDate.MIN else now.toLocalDate().minusDays(Sel.days - 1L); val to = if (Sel.days == -1) Sel.to else now.toLocalDate()
     val nightMode=Sel.cat==Cat.WEAR && Sel.measure>=2 && !Sel.table
     val wf=if(nightMode) WearO2.Filter.COUNTED else Sel.wearFilter
@@ -66,12 +69,13 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     val shown = metrics.filter { it.id in chosen }
     val combinedB12 = T.VIT_B12 in chosen && T.HOLO_TC in chosen
     val labels=s.config.labels.filter { tag -> choices.any { tag in s.config.assigned[it.first.medKey()].orEmpty() } }
-    val secondaryOptions = listOf<Pair<Pair<String,String>?,String>>(null to "Keine") +
+    val allOptions = listOf<Pair<Pair<String,String>?,String>>(null to "Keine") +
         (if(T.SLEEP in chosen) emptyList() else listOf(sleepKey to "Schlafdauer (h)")) +
         (if(T.ALCOHOL in chosen) emptyList() else listOf(alcoholKey to "Alkohol (g/Tag)")) +
         (if(Sel.cat==Cat.WEAR) emptyList() else listOf(wearNightKey to "O₂-Ereignisse/Nacht",wearEventKey to "O₂-Einzelereignisse",hbNightKey to "HBₒₓᵢ/Nacht",hbEventKey to "HBₒₓᵢ · Ereignisfläche")) +
         labels.map { ("" to "LABEL:$it") to "Label · $it" } +
         choices.map { it to (it.first + if (it.second.isBlank()) "" else " (${it.second})") }
+    val secondaryOptions=if(hepatic) allOptions.filterNot { it.first in listOf(sleepKey,wearNightKey,wearEventKey,hbNightKey,hbEventKey) } else allOptions
     val selection = Sel.drug?.takeIf { key -> secondaryOptions.any { it.first==key } }
     val hasNight=chosen.any { it.nightMetric() } && !Sel.table
     val onlyNight=hasNight && chosen.all { it.nightMetric() }
@@ -136,13 +140,19 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         val filter=if(it.type.nightMetric()) nightCompare else compare
         filter.accepts(if(it.type==T.ALCOHOL) it.at.toLocalDate().plusDays(1) else it.at.toLocalDate())
     } }
+    val report=remember(hepatic,s.entries,s.config,from,to,compare,Sel.compact,averageAlcohol) {
+        if(!hepatic) null else {
+            val r=Liver.evaluate(s.entries,s.config,from,to)
+            LiverReport(r.copy(points=r.points.filter { compare.accepts(it.day) }),compare,s.entries,Sel.compact || compare.filtered,averageAlcohol)
+        }
+    }
     val results=rawResults.filter { compare.accepts(it.day) }
     val charts=remember { linkedMapOf<Any,PrintChart>() }
     val view: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f)) { Chips(listOf("d" to "Diagramm", "t" to "Tabelle"), setOf(if (Sel.table) "t" else "d")) { Sel.table = it == "t" } }
             if (combinedB12) B12Info()
-            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact || compare.filtered,compare.printTracks.firstOrNull()?.takeIf { it.alcohol }?.values,compare,s,data,nightCompare)
+            if (!Sel.table && data.isNotEmpty() && shown.any { it.kind!=Kind.RESULT }) PdfButton(charts,s.entries,if(from==LocalDate.MIN) data.minOf { it.at.toLocalDate() } else from,to,results,Sel.compact || compare.filtered,compare.printTracks.firstOrNull()?.takeIf { it.alcohol }?.values,compare,s,data,nightCompare,report)
             if (!Sel.table) IconButton({ scope.launch { val b = layer.toImageBitmap().asAndroidBitmap(); val png = withContext(Dispatchers.Default) { ByteArrayOutputStream().also { o -> b.copy(Bitmap.Config.ARGB_8888, false).compress(Bitmap.CompressFormat.PNG, 100, o) }.toByteArray() }; Backup.share(ctx, "diagramm-${LocalDate.now()}.png", "image/png", png) } }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Image, "Diagramm als Bild teilen") }
             IconButton({ Backup.share(ctx, "werte-${LocalDate.now()}.csv", "text/csv", Exporter.csv(data) { s.config.unit(it) }.toByteArray()) }, enabled = data.isNotEmpty()) { Icon(Icons.Default.Share, "Werte als CSV-Tabelle teilen") } }
     }
@@ -151,7 +161,8 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         if(Sel.cat==Cat.MED && !Sel.table) mainDrug?.let { key ->
             Choice("Medikament · Tagesdosis",choices.map { it to (it.first+" "+it.second) },key,{mainDrug=it})
         }
-        if (options.size > 1) { HorizontalDivider(); Chips(options.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, selected) { t -> val n = if (t in selected) selected - t else selected + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
+        if(Sel.cat==Cat.LIVER && !Sel.table) Choice("Ansicht",listOf(true to "Leber & Galle",false to "Einzelwerte"),liverMode,{liverMode=it})
+        if (!hepatic && options.size > 1) { HorizontalDivider(); Chips(options.map { it.id to (if (it.id == T.PRESS) "Einzelmessungen" else it.short.removePrefix("Blutdruck ") + if (it.id == T.LPA_MG) " mg/dl" else if (it.id == T.LPA_NMOL) " nmol/l" else "") }, selected) { t -> val n = if (t in selected) selected - t else selected + t; if (n.isNotEmpty()) Sel.types[Sel.cat] = n } }
         if(Sel.cat==Cat.WEAR && !nightMode) WearChoice(wf) { Sel.wearFilter=it }
         Choice("Zeitraum", periods, Sel.days, { Sel.days = it })
         if (Sel.days == -1) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { DateField("Von", Sel.from, { Sel.from = it }, Modifier.weight(1f)); DateField("Bis", Sel.to, { Sel.to = it }, Modifier.weight(1f)) }
@@ -173,7 +184,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
     else Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).widthIn(max = 900.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         view(); head()
         Toggle("Tage ohne Messwerte ausblenden",Sel.compact,"Die erste Y-Achse bestimmt die Tage für beide Diagramme. Zeitabstände werden verkürzt.") { Sel.compact=it }
-         if(Sel.cat!=Cat.WEAR && chosen.any { it!=T.ALCOHOL && it!=T.SLEEP }) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
+         if(!hepatic && Sel.cat!=Cat.WEAR && chosen.any { it!=T.ALCOHOL && it!=T.SLEEP }) Toggle("Geglätteten Verlauf hervorheben", Sel.trend) { Sel.trend = it }
         if(Sel.cat==Cat.WEAR) {
             Choice("Messgröße",listOf(0 to "Anzahl",1 to "HBₒₓᵢ",2 to "ODI3",3 to "T90"),Sel.measure,{Sel.measure=it; Sel.burden=it==1})
             if(results.any { it.stats==null }) Small("ODI3 und T90 fehlen für einzelne Nächte. Bei früherem Import oder geänderter Schlafzeit bitte CSV erneut importieren. Fehlende Werte zählen nicht als null.")
@@ -182,6 +193,10 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         }
         if (shown.any { it.kind != Kind.RESULT }) {
             Choice("Zweite Y-Achse",secondaryOptions,selection,{ Sel.drug=it })
+            if(hepatic && track?.alcohol==true && filterMode!=EventMode.WITHOUT) {
+                Choice("Alkohol zum Labortag",listOf(false to "Tagesmenge",true to "Ø 30 Vortage"),averageAlcohol,{averageAlcohol=it})
+                if(averageAlcohol) Small("Nur erfasste Tage inklusive 0 g. Der Ereignisfilter bezieht sich weiterhin auf den einzelnen Vortag.")
+            }
             if(group!=null && candidates.isEmpty()) Small("Keine Einnahmen dieses Labels im Zeitraum.")
             if(candidates.size>3) {
                 Small("Bis zu drei Medikamente auswählen")
@@ -213,6 +228,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
         CompositionLocalProvider(LocalCompare provides compare,LocalCharts provides charts, LocalAnalysis provides s) {
         Column(Modifier.drawWithContent { layer.record { drawRect(bg); this@drawWithContent.drawContent() }; drawLayer(layer) }.padding(4.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             if (shown.isEmpty() || data.isEmpty()) Text("Für diese Auswahl gibt es im Zeitraum keine Werte.")
+            else if(report!=null) LiverView(report)
             else if(Sel.cat==Cat.MED) mainDrug?.let { k ->
                 Block(k.first+" · Tagesdosis",listOf(Series(k.first,x.series[0],data.map { it.at to it.v1!! },style=PlotStyle.DAY_BAR)),emptyList(),k.second,track=track)
             }
@@ -311,7 +327,7 @@ fun AnalyseTab(s: AppState, now: LocalDateTime) {
             }
         }
         }
-        shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
+        if(!hepatic) shown.forEach { m -> val l = data.filter { it.type == m.id }; if (m.id!=T.WEAR && m.id!=T.ALCOHOL && l.isNotEmpty() && m.kind != Kind.RESULT) Panel(m.name) { val u = m.unit(s.config.unit(m.id))
             if(m.id==T.SLEEP && l.any { it.source==Sleep.DEFAULT }) Small(Sleep.WARNING)
             if (m.kind == Kind.PRESSURE) { val q = Pressure.mean(l)!!; Text("Durchschnitt ${fmt(q.sys)}/${fmt(q.dia)} mmHg aus ${q.n} Werten"); Small("Systolisch ${fmt(l.minOf { it.v1 ?: 0.0 })}–${fmt(l.maxOf { it.v1 ?: 0.0 })}, diastolisch ${fmt(l.minOf { it.v2 ?: 0.0 })}–${fmt(l.maxOf { it.v2 ?: 0.0 })}") }
             else if(m.id==T.MED) {

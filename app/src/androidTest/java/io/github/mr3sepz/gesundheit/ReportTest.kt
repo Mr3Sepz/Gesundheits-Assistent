@@ -33,6 +33,23 @@ class ReportTest {
             }
         } finally { path.delete() }
     }
+    @Test fun liverBothPages() {
+        val start=LocalDate.of(2040,3,1)
+        val end=start.plusDays(90)
+        val rows=listOf(start,end).flatMap { day ->
+            (Liver.labs+listOf(T.TGC,T.WAIST,T.WEIGHT,T.HEIGHT)).mapIndexed { i,k ->
+                Entry(type=k,at=day.atStartOfDay(),v1=if(k==T.HEIGHT) 172.0 else 76.0+i,
+                    attrs=mapOf("ref" to LabRange("Labor",1.0,50.0).encode()))
+            }
+        }
+        val data=Liver.evaluate(rows,Config(),start,end)
+        val tracks=List(3) { DoseTrack("M$it","mg",start,end,mapOf(start to 1.0,end to 4.0)) }
+        for(c in listOf(Comparison(),Comparison(tracks))) {
+            val bytes=LiverPdf.render(LiverReport(data,c,rows,c.primary!=null,false),start,end)
+            verify(bytes)
+            assertTrue(bytes.toString(Charsets.ISO_8859_1).contains("15208167"))
+        }
+    }
     @Test fun reports() {
         val start=LocalDate.of(2040,5,1)
         val days=(0L..13L).map { start.plusDays(it) }

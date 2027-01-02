@@ -51,6 +51,7 @@ fun HomeTab(s: AppState, x: Snapshot, warnings: Int) {
         }
         Panel("Gesundheitsindex", onClick = { info = "Gesundheitsindex" to ("Der Index startet bei 100 und zieht Punkte für ungünstige Werte ab. Es ist eine eigene, einfache Formel und kein medizinischer Test. Er taugt nur zum Vergleich mit dir selbst.\n\n" + x.indexParts.joinToString("\n") { "${it.name}: −${fmt(it.minus, 1)} von höchstens ${fmt(it.max)}" }.ifEmpty { "Noch keine Werte." }) }) {
             val i = x.index; if (i == null) Small("Trag Blutdruck, Gewicht oder Laborwerte ein, um den Index zu sehen.") else { Row(verticalAlignment = Alignment.CenterVertically) { Text(fmt(i), style = MaterialTheme.typography.displaySmall); Small("von 100 · ${x.indexParts.size} von 7 Bereichen", modifier = Modifier.padding(start = 12.dp)) }; LinearProgressIndicator({ (i / 100).toFloat() }, Modifier.fillMaxWidth().height(8.dp)) } }
+        LiverHome(s,x.now)
         Panel("Körper und Bewegung") {
             Fact("BMI", x.bmi?.let { fmt(it, 1) }, x.bmiText())
             Fact("Bewegung, letzte Woche", x.activity(7)?.let { "${fmt(it)} min/Tag" }); Fact("Bewegung, letzter Monat", x.activity(30)?.let { "${fmt(it)} min/Tag" }) }

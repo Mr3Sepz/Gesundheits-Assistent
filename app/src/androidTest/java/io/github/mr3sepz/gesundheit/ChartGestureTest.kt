@@ -20,6 +20,19 @@ import org.junit.Test
 class ChartGestureTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun liverCards() {
+        val at=LocalDateTime.of(2040,4,1,7,0)
+        val rows=listOf("AST","ALT").map { Entry(type=it,at=at,v1=24.0,attrs=mapOf("ref" to LabRange("Labor",high=40.0).encode())) }
+        val state=io.github.mr3sepz.gesundheit.data.AppState(entries=rows,config=Config(liverCards=setOf("DR")))
+        rule.setContent { AppTheme(state.config) {
+            Column(androidx.compose.ui.Modifier.verticalScroll(rememberScrollState())) { LiverHome(state,at) }
+        } }
+        rule.onNodeWithText("De-Ritis-Quotient").assertExists()
+        rule.onNodeWithText("ALT (GPT)").assertDoesNotExist()
+        rule.onNodeWithText("Beide Enzyme im Referenzbereich",substring=true).assertExists()
+        rule.onNodeWithContentDescription("De-Ritis-Quotient erklären").performClick()
+        rule.onNodeWithText("69 %",substring=true).assertExists()
+    }
     private fun play(count: Int, minutes: Long, trend: Boolean) {
         val t = LocalDateTime.of(2030, 1, 3, 7, 13)
         fun s(n: String, base: Double, h: Boolean) = Series(n, Color.Red, List(count) { t.plusMinutes(it * minutes) to base + it % 17 }, h)
